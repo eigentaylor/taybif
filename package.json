@@ -5,8 +5,8 @@
   "description": "Static ABIF election analyzer: Condorcet, IRV, plurality, Borda, approval critical strategy profiles and leader-rule poll dynamics.",
   "type": "module",
   "scripts": {
-    "test": "node --test",
-    "serve": "python tools/serve.py 8000"
+    "start": "node tools/serve.js",
+    "test": "node --test"
   },
   "license": "MIT"
 }

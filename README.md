@@ -35,11 +35,13 @@ Open the hosted page, pick an example from **Load example…**, or paste your ow
 The site is plain HTML, CSS and native ES modules. There is no build step and there are no dependencies.
 
 ```sh
-python tools/serve.py          # http://localhost:8000  (or: npm run serve)
-node --test                    # unit tests, Node 18+  (or: npm test)
+npm start        # serves the site at http://localhost:8000 (PORT=xxxx npm start to change)
+npm test         # unit tests (node:test, Node 18+)
 ```
 
-`tools/serve.py` exists because Python's stock `http.server` can serve `.js` as `text/plain` on Windows, which browsers refuse for modules. Any static server that sends correct MIME types also works.
+`npm start` runs `tools/serve.js`, a tiny zero-dependency static server, so there is nothing to install.
+Any other static server works too, as long as it serves `.js` as `text/javascript`. Python's stock `http.server`
+doesn't always do that on Windows, and browsers then refuse to load the modules.
 
 | Path | Contents |
 |---|---|
