@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How it works — taybif</title>
+  <meta name="description" content="Documentation for taybif: the ABIF format, how ballots are interpreted, the voting methods, approval-voting critical strategy profiles, and leader-rule poll dynamics.">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171a21'/%3E%3Cpath d='M8 22l5-12 4 8 3-5 4 9' fill='none' stroke='%237aa2f7' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-head">
+    <div class="brand">
+      <a href="./" class="logo">taybif</a>
+      <span class="tagline">ABIF election analyzer</span>
+    </div>
+    <nav>
+      <a href="./">Analyzer</a>
+      <a href="https://electowiki.org/wiki/ABIF" target="_blank" rel="noopener">About ABIF ↗</a>
+    </nav>
+  </header>
+
+  <main class="doc">
+    <h1>How it works</h1>
+    <p class="lede">taybif reads an election in ABIF format and reports the standard single-winner results next to two
+      approval-voting analyses that are rarely available in other tools: critical strategy profiles and leader-rule
+      poll dynamics. This page explains each result and every interpretive choice the tool makes.</p>
+
+    <nav class="toc" aria-label="Contents">
+      <strong>Contents</strong>
+      <ol>
+        <li><a href="#abif">The ABIF format</a></li>
+        <li><a href="#ballots">How ballots are read</a></li>
+        <li><a href="#condorcet">Pairwise &amp; Condorcet methods</a></li>
+        <li><a href="#irv">Instant-runoff voting</a></li>
+        <li><a href="#plurality">Plurality</a></li>
+        <li><a href="#borda">Borda count</a></li>
+        <li><a href="#approval">Approval voting background</a></li>
+        <li><a href="#indifference">Indifference settings</a></li>
+        <li><a href="#csp">Critical strategy profiles</a></li>
+        <li><a href="#leader">Leader-rule poll dynamics</a></li>
+        <li><a href="#thanks">Acknowledgements</a></li>
+        <li><a href="#refs">References</a></li>
+      </ol>
+    </nav>
+
+    <!-- ===================================================== -->
+    <h2 id="abif">1. The ABIF format</h2>
+    <p><a href="https://electowiki.org/wiki/ABIF" target="_blank" rel="noopener">ABIF</a> (Aggregated Ballot Information Format)
+      is a compact, human-readable text format for ranked and rated ballots. Each ballot line starts with how many voters cast
+      that ballot. taybif follows the <a href="https://github.com/electorama/abif" target="_blank" rel="noopener">abif-v0.31 grammar</a>.</p>
+<pre><code># Lines starting with # are comments (they may also trail a line).
+{"title": "Tennessee capital"}        # metadata: one key/value per line
+=Memph:[Memphis, TN]                  # candidate declaration: id, then full name
+=Nash:[Nashville, TN]
+=Chat:[Chattanooga, TN]
+=Knox:[Knoxville, TN]
+42:Memph>Nash>Chat>Knox               # 42 voters cast this ranking
+26:Nash>Chat>Knox>Memph
+15:Chat>Knox>Nash>Memph
+17:Knox>Chat>Nash>Memph</code></pre>
+    <table class="tbl">
+      <thead><tr><th>Syntax</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>A&gt;B</code></td><td>A is ranked above B.</td></tr>
+        <tr><td><code>A=B</code></td><td>A and B are ranked equally (a tie on the ballot).</td></tr>
+        <tr><td><code>A/5, B/3, C/0</code></td><td>Rated ballot. taybif converts it to a ranking by score (equal scores tie). A score of 0 is treated as not ranked.</td></tr>
+        <tr><td><code>A/5&gt;B/3</code></td><td>Ranked ballot with scores attached; the <code>&gt;</code>/<code>=</code> order is used and the scores are ignored (a warning is shown).</td></tr>
+        <tr><td><code>[Name with spaces]</code>, <code>"quoted"</code></td><td>Candidate tokens may be bracketed or quoted; bare ids must start with a letter.</td></tr>
+        <tr><td><code>12:</code></td><td>A blank ballot (counted as voters, supports no one).</td></tr>
+      </tbody>
+    </table>
+    <p>Candidates used in ballots without a declaration are added automatically. A ballot may also refer to a candidate by
+      its declared full name, e.g. <code>[Memphis, TN]</code>. Problems are reported with their line numbers and the
+      offending lines are skipped; the rest of the file is still analysed.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="ballots">2. How ballots are read</h2>
+    <p>Every ballot is turned into a <em>weak order</em> over all candidates: the tiers it lists, followed by one
+      implicit bottom tier holding every candidate it does not mention. So with candidates A, B, C, D, the ballot
+      <code>A&gt;B</code> is read as <code>A &gt; B &gt; C = D</code>.</p>
+    <ul>
+      <li><strong>Pairwise comparisons, Borda and the approval analyses</strong> use this full weak order: an unranked
+        candidate is below every ranked one, and unranked candidates are tied with each other.</li>
+      <li><strong>IRV and plurality</strong> only use what the voter actually listed: a ballot whose listed candidates have
+        all been eliminated is <em>exhausted</em>, rather than split among the unranked candidates.</li>
+      <li>Ballots expressing the same weak order are grouped into <em>voter types</em>, shown in the
+        “Preference orders” card. The approval analyses treat each type as a unit (see <a href="#csp">stability</a>).</li>
+    </ul>
+    <p>Candidates on the same tier are <em>indifferent</em> for that voter. Indifference matters a lot for approval
+      voting, and section <a href="#indifference">8</a> explains how it is handled.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="condorcet">3. Pairwise &amp; Condorcet methods</h2>
+    <p>The <strong>pairwise matrix</strong> counts, for every ordered pair (X, Y), the voters who rank X strictly above Y.
+      Voters who are indifferent between X and Y count for neither. X <em>beats</em> Y if more voters prefer X to Y than
+      prefer Y to X.</p>
+    <ul>
+      <li>The <strong>Condorcet winner</strong> beats every other candidate; the <strong>Condorcet loser</strong> is beaten by every other candidate. Either may not exist.</li>
+      <li>The <strong>Smith set</strong> is the smallest set of candidates who all beat everyone outside it. It is just the Condorcet winner when one exists.</li>
+    </ul>
+    <p>Every method below elects the Condorcet winner when there is one; they differ when there is a cycle. Choose one in the settings.</p>
+    <h3>Ranked Pairs (default)</h3>
+    <p>Sort pairwise victories by margin (largest first), then by the winner's vote count. Lock each victory into a graph
+      unless it would create a cycle with victories already locked. The locked graph gives a complete ranking; candidates
+      that the graph cannot separate share a position. If two victories have the same margin and vote count, they are
+      processed in candidate file order, and the card notes when that order affected the ranking. The card lists the lock-in order and
+      which victories were skipped.</p>
+    <h3>Schulze</h3>
+    <p>The strength of a path between candidates is its weakest link, measured in winning votes. X ranks above Y if the
+      strongest path from X to Y is stronger than the strongest path back.</p>
+    <h3>Minimax (margins)</h3>
+    <p>Each candidate is scored by its largest pairwise defeat margin, or by its smallest win margin, shown as a negative
+      number, if it is undefeated. Lower is better.</p>
+    <h3>Copeland</h3>
+    <p>One point per pairwise victory and half a point per pairwise tie. Higher is better.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="irv">4. Instant-runoff voting</h2>
+    <p>Each round, every ballot counts for its highest-listed candidate still in the race. If the highest listed tier
+      still in the race holds several tied candidates, the ballot is split equally among them. A candidate with more than
+      half of the votes still in play wins. Otherwise the candidate with the fewest votes is eliminated. When two remain,
+      the one with more votes wins.</p>
+    <p><strong>Elimination ties</strong> are broken by looking back at earlier rounds, from the most recent: the tied
+      candidate with fewer votes in an earlier round is eliminated. If they are tied in every round, the candidate listed
+      later in the file is eliminated. The card notes when a tie-break was used.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="plurality">5. Plurality</h2>
+    <p>Only first preferences count. A ballot with several candidates tied for first splits its vote equally among them.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="borda">6. Borda count</h2>
+    <p>With <span class="math">n</span> candidates, a full strict ranking gives <span class="math">n−1</span> points to the
+      first choice, <span class="math">n−2</span> to the second, and so on down to 0. For general ballots, a listed candidate
+      earns 1 point for each candidate ranked strictly below it (unranked candidates included) and ½ point for each
+      candidate tied with it. Unranked candidates get 0. With full strict rankings this is exactly the usual Borda count.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="approval">7. Approval voting background</h2>
+    <p>Under approval voting (AV) each voter approves any set of candidates, and the most-approved candidate wins. A ranking
+      does not determine a single approval ballot: a voter with <code>a &gt; b &gt; c</code> could sincerely approve
+      <code>{a}</code> or <code>{a, b}</code>. The approval analyses therefore ask which outcomes are <em>possible</em> under
+      sincere voting, and which are <em>stable</em> when voters respond strategically to each other or to polls.</p>
+    <dl>
+      <dt><strong>Sincere</strong> (Brams &amp; Fishburn 1978)</dt>
+      <dd>If you approve X, you approve everyone you strictly prefer to X. There are no “holes” in the ballot.</dd>
+      <dt><strong>Strictly sincere</strong> (Alós-Ferrer &amp; Buckenmaier 2018)</dt>
+      <dd>Every approved candidate is strictly preferred to every unapproved one. Equivalently: if you approve X, you approve
+        everyone you like <em>at least as much</em> as X. Ties are never split. With strict preferences, sincere and strictly
+        sincere are the same thing.</dd>
+      <dt><strong>Admissible</strong> (Brams &amp; Fishburn 1978)</dt>
+      <dd>Not weakly dominated. For a voter who is not indifferent among all candidates, this means the ballot approves every
+        candidate in the voter's top tier and none in the bottom tier.</dd>
+    </dl>
+
+    <!-- ===================================================== -->
+    <h2 id="indifference">8. Indifference settings</h2>
+    <p>The Brams–Sanver and Laslier models assume strict preferences. Real ballots have ties and unranked candidates, so
+      the analyses need a rule for indifference. Three settings in the sidebar control this, and both approval analyses use them.</p>
+    <h3>Approval sincerity</h3>
+    <p>Take a voter with <code>A &gt; B = C &gt; D</code> building the critical ballot for C:</p>
+    <ul>
+      <li><strong>Brams–Fishburn</strong> (default): approve C and everything strictly preferred to it, i.e. <code>{A, C}</code>.
+        This is sincere, and it is the ballot most favourable to C, so Brams &amp; Sanver's characterisation of AV outcomes
+        (Lemma 1–2) stays exact.</li>
+      <li><strong>Strict</strong>: approve everything at least as good as C, i.e. <code>{A, B, C}</code>. This is strictly sincere.
+        It never splits a tie, but the extra approval for B can stop C from winning, so fewer candidates may count as AV outcomes.</li>
+    </ul>
+    <h3>Leader rule, L ~ C</h3>
+    <p>The leader rule approves the leader L only if the voter prefers L to the challenger C. For a voter indifferent
+      between them, you choose: <strong>approve L</strong> (default, which keeps the current outcome when the voter does not
+      care which of the two wins) or <strong>don't approve L</strong>.</p>
+    <h3>Enforce admissibility (default on)</h3>
+    <p>After a ballot is built, it is <em>repaired</em>: the voter's whole top tier is added, and the whole bottom tier is removed.
+      A voter indifferent among all candidates abstains. This matters only with indifference. For example:</p>
+    <ul>
+      <li>A voter with <code>A &gt; B = C</code>, polled with leader B and challenger C, would approve B under “approve L”.
+        But B is one of their least-favourite candidates, so the repair removes it and the ballot is <code>{A}</code>.</li>
+      <li>A voter with <code>A = B &gt; C</code> building the critical ballot for A would approve only <code>{A}</code> under
+        Brams sincerity, leaving out B, which they like equally. The repair gives <code>{A, B}</code>.</li>
+    </ul>
+    <div class="callout">
+      <strong>The repair never breaks sincerity.</strong> A sincere ballot can only be missing part of the top tier if it contains
+      nothing but top-tier candidates (or nothing at all), so adding the top tier keeps it sincere. Removing the bottom tier from
+      a sincere ballot that reaches the bottom tier leaves “everything above the bottom tier”, which is strictly sincere.
+    </div>
+    <p>Because the repair changes ballots, the “X is an AV outcome iff X wins at CSP(X)” characterisation is then about
+      <em>admissible</em> sincere profiles. This is the setting Brams &amp; Sanver themselves work in.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="csp">9. Critical strategy profiles</h2>
+    <p>Brams &amp; Sanver (2006) define the <strong>critical strategy profile</strong> of a candidate X, CSP(X), as follows:</p>
+    <ol>
+      <li>Every voter who ranks X last approves only their top choice (in taybif, their top tier).</li>
+      <li>Every other voter approves X and every candidate they prefer to X.</li>
+    </ol>
+    <p>CSP(X) gives X as many approvals as any sincere profile can, and gives every other candidate as few as possible
+      relative to X (their Lemma 1). Hence (Lemma 2):</p>
+    <div class="callout"><strong>X can win under sincere approval voting if and only if X wins at CSP(X).</strong></div>
+    <p>With strict preferences, Lemma 3 gives the reason when X cannot win: some Y is the top choice of more voters who rank
+      X last than there are voters who prefer X to Y. The table therefore classifies each candidate as:</p>
+    <table class="tbl">
+      <tbody>
+        <tr><td><span class="badge win">Unique AV outcome</span></td><td>X is the sole winner at CSP(X).</td></tr>
+        <tr><td><span class="badge tie">Tied AV outcome</span></td><td>X ties for first at CSP(X), so X can be part of a tied outcome but cannot win outright.</td></tr>
+        <tr><td><span class="badge loss">Not an AV outcome</span></td><td>Someone beats X even at CSP(X). The candidates who do are listed.</td></tr>
+      </tbody>
+    </table>
+    <p>Expanding <em>Ballots</em> shows every voter type's ballot at CSP(X).</p>
+
+    <h3>Worked example (Brams &amp; Sanver, Example 1)</h3>
+<pre><code>3:a>b>c>d
+2:b>c>a>d
+2:d>b>c>a</code></pre>
+    <p>CSP(a): the first 3 voters approve <code>{a}</code>, the next 2 approve <code>{b, c, a}</code>, and the last 2 rank a last,
+      so they approve only <code>{d}</code>. The tally is a 5, b 2, c 2, d 2, so a is an AV outcome. Similarly b wins at CSP(b),
+      c ties with b at CSP(c), and d loses to a at CSP(d), even though d is a Pareto candidate.</p>
+
+    <h3>Stability</h3>
+    <p>Following Brams &amp; Sanver, stability is assessed only for <em>unique</em> outcomes, and only at the outcome's own
+      critical profile (their Propositions 7 and 8 show that is where an outcome is easiest to defend).</p>
+    <ul>
+      <li><strong>Stable</strong> (Nash): no voter type, switching as a block to another sincere ballot (admissible if enforced),
+        can produce an outcome that type prefers. taybif checks every such ballot exhaustively, and reports the first profitable
+        deviation it finds.</li>
+      <li><strong>Strongly stable</strong> (strong Nash): no coalition of types can coordinate to produce an outcome all its
+        members prefer. By Brams &amp; Sanver's Proposition 10, a unique outcome is strongly stable exactly when it is the unique
+        Condorcet winner. taybif uses that characterisation. Since it is proved for strict preferences, the label carries an
+        asterisk when ballots contain ties or unranked candidates.</li>
+      <li><strong>Unstable</strong>: some voter type has a profitable deviation.</li>
+    </ul>
+    <p>Deviations can produce ties, so a deviation counts as profitable if the new winning <em>set</em> beats X under the
+      <strong>Kelly extension</strong>: every new winner is at least as good as X for the deviating voters, and at least one is
+      strictly better. This matches Brams &amp; Sanver's assumption that a voter with <code>a &gt; b</code> prefers
+      <code>a</code> to <code>{a, b}</code> to <code>b</code>.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="leader">10. Leader-rule poll dynamics</h2>
+    <p>Laslier (2009) models strategic approval voting in large electorates where a poll announces a front-runner. Given a
+      poll with <strong>leader</strong> L and <strong>challenger</strong> C, the <em>leader rule</em> says each voter:</p>
+    <ol>
+      <li>approves every candidate they strictly prefer to L, and</li>
+      <li>approves L itself if and only if they prefer L to C (with indifference handled by the <a href="#indifference">L ~ C setting</a>).</li>
+    </ol>
+    <p>The approval tally that results is itself a poll, so the leader rule defines a map from polls to polls. taybif draws that
+      map as a graph:</p>
+    <ul>
+      <li>Each <strong>node</strong> is an ordered pair <code>L›C</code>. There are <span class="math">n(n−1)</span> of them.</li>
+      <li>Each <strong>arrow</strong> leads to the (first, second) pair of the resulting tally. <strong>Ties branch</strong>: if
+        X1 is first and X2, X3 tie for second, arrows go to <code>X1›X2</code> and <code>X1›X3</code>. If X1 and X2 tie for first,
+        arrows go to <code>X1›X2</code> and <code>X2›X1</code>.</li>
+      <li>A <strong>fixed point</strong> (green, with a self-loop) is a poll that reproduces itself: a self-confirming
+        expectation, i.e. a leader-rule equilibrium.</li>
+      <li><strong>Cycles</strong> are sets of polls that lead into each other. <strong>Attractors</strong> (amber) are groups of
+        polls that the dynamics can reach but never leave. Every path through the graph eventually ends in an attractor.</li>
+    </ul>
+    <p>Hover over a node (or focus it with the keyboard) to highlight its arrows. Its tooltip shows the full tally. For more than
+      30 nodes, polls that nothing leads to are hidden by default, and a checkbox shows them again. The table under the graph
+      lists every poll.</p>
+    <h3>Example: Tennessee</h3>
+    <p>Poll <code>Nash›Memph</code>: the Memphis voters approve only Memphis. The Nashville voters approve Nashville. The
+      Chattanooga and Knoxville voters approve their favourite, their second choice, and Nashville (which they prefer to Memphis).
+      Tally: Nash 58, Memph 42, Chat 32, Knox 32, so the next poll is again <code>Nash›Memph</code>, a fixed point that
+      elects the Condorcet winner.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="thanks">11. Acknowledgements</h2>
+    <p>Many thanks to <strong>Rob Lanphier</strong> for his work on ABIF, including
+      <a href="https://github.com/electorama/abiftool" target="_blank" rel="noopener">abiftool</a> and the
+      <a href="https://abif.electorama.com/awt" target="_blank" rel="noopener">ABIF web tool</a>, and to all the ABIF contributors.
+      A shared, readable ballot format makes tools like this one easy to build and easy to compare.
+      The format specification lives at <a href="https://github.com/electorama/abif" target="_blank" rel="noopener">electorama/abif</a>
+      and is described on <a href="https://electowiki.org/wiki/ABIF" target="_blank" rel="noopener">Electowiki</a>.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="refs">12. References</h2>
+    <ol class="refs">
+      <li>Alós-Ferrer, C. and Buckenmaier, J. (2018). <em>Strictly Sincere Best Responses under Approval Voting and Arbitrary Preferences.</em> University of Zurich, Department of Economics, Working Paper No. 302.</li>
+      <li>Brams, S. J. and Fishburn, P. C. (1978). Approval Voting. <em>American Political Science Review</em> 72(3): 831–847.</li>
+      <li>Brams, S. J. and Sanver, M. R. (2006). Critical strategies under approval voting: Who gets ruled in and ruled out. <em>Electoral Studies</em> 25: 287–305.</li>
+      <li>Endriss, U. (2013). Sincerity and Manipulation under Approval Voting. <em>Theory and Decision</em> 74(3): 335–355.</li>
+      <li>Kelly, J. S. (1977). Strategy-proofness and social choice functions without singlevaluedness. <em>Econometrica</em> 45(2): 439–446.</li>
+      <li>Laslier, J.-F. (2009). The Leader Rule: A Model of Strategic Approval Voting in a Large Electorate. <em>Journal of Theoretical Politics</em> 21(1): 113–136.</li>
+      <li>Schulze, M. (2011). A new monotonic, clone-independent, reversal symmetric, and Condorcet-consistent single-winner election method. <em>Social Choice and Welfare</em> 36: 267–303.</li>
+      <li>Tideman, T. N. (1987). Independence of clones as a criterion for voting rules. <em>Social Choice and Welfare</em> 4: 185–206.</li>
+    </ol>
+  </main>
+
+  <footer class="site-foot">
+    <p>Thanks to <strong>Rob Lanphier</strong> and the ABIF contributors. · <a href="./">Back to the analyzer</a></p>
+  </footer>
+</body>
+</html>

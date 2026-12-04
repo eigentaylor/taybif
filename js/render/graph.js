@@ -1,0 +1,101 @@
+// SVG rendering of the poll-dynamics graph: nodes are (leader, challenger) polls on a circle,
+// arrows point to the poll(s) that result when every voter follows the strategy.
+import { s } from './dom.js';
+
+export function pollGraph(profile, dyn, { hideSources = false } = {}) {
+  const id = (i) => profile.cands[i].id;
+  const attractorKeys = new Set(dyn.attractors.flat());
+  const fixedKeys = new Set(dyn.fixed.map((n) => n.key));
+
+  let nodes = dyn.nodes;
+  if (hideSources) nodes = nodes.filter((n) => n.incoming > 0);
+  const shown = new Set(nodes.map((n) => n.key));
+  const N = nodes.length;
+
+  const label = (n) => `${id(n.L)}›${id(n.C)}`;
+  const maxLen = Math.max(...nodes.map((n) => label(n).length), 3);
+  const r = Math.max(17, Math.min(46, maxLen * 3.7 + 7));
+  const R = Math.max(110, (N * (2 * r + 14)) / (2 * Math.PI));
+  const pad = r + 52;
+  const size = 2 * (R + pad);
+  const c = size / 2;
+
+  const pos = new Map();
+  nodes.forEach((n, k) => {
+    const th = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(N, 1);
+    pos.set(n.key, { x: c + R * Math.cos(th), y: c + R * Math.sin(th), th });
+  });
+
+  const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, class: 'pollgraph', role: 'img', 'aria-label': 'Poll dynamics graph' });
+  svg.append(s('defs', {},
+    s('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+      s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead' })),
+    s('marker', { id: 'arrow-hl', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+      s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead hl' }))));
+
+  const edgeLayer = s('g', { class: 'edges' });
+  const nodeLayer = s('g', { class: 'nodes' });
+  svg.append(edgeLayer, nodeLayer);
+
+  const edgeEls = new Map(); // node key -> [edge elements touching it]
+  const touch = (k, el) => { if (!edgeEls.has(k)) edgeEls.set(k, []); edgeEls.get(k).push(el); };
+
+  for (const n of nodes) {
+    const a = pos.get(n.key);
+    for (const m of n.next) {
+      if (!shown.has(m)) continue;
+      const b = pos.get(m);
+      let d;
+      if (m === n.key) {
+        // self-loop, pointing outward from the circle
+        const th = a.th, spread = 0.55, far = r + 34;
+        const p1 = { x: a.x + r * Math.cos(th - spread), y: a.y + r * Math.sin(th - spread) };
+        const p2 = { x: a.x + r * Math.cos(th + spread), y: a.y + r * Math.sin(th + spread) };
+        const c1 = { x: a.x + far * Math.cos(th - spread * 1.6), y: a.y + far * Math.sin(th - spread * 1.6) };
+        const c2 = { x: a.x + far * Math.cos(th + spread * 1.6), y: a.y + far * Math.sin(th + spread * 1.6) };
+        d = `M${p1.x},${p1.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}`;
+      } else {
+        const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+        const ux = dx / L, uy = dy / L;
+        const bend = Math.min(40, L * 0.12);
+        const mx = (a.x + b.x) / 2 - uy * bend, my = (a.y + b.y) / 2 + ux * bend;
+        // shorten to node boundaries along the direction to the control point
+        const s1 = unit(mx - a.x, my - a.y), s2 = unit(mx - b.x, my - b.y);
+        const p1 = { x: a.x + s1.x * r, y: a.y + s1.y * r };
+        const p2 = { x: b.x + s2.x * (r + 2), y: b.y + s2.y * (r + 2) };
+        d = `M${p1.x},${p1.y} Q${mx},${my} ${p2.x},${p2.y}`;
+      }
+      const cls = m === n.key ? 'edge self' : 'edge';
+      const el = s('path', { d, class: cls, 'marker-end': 'url(#arrow)' });
+      edgeLayer.append(el);
+      touch(n.key, el); touch(m, el);
+      el.dataset.from = n.key; el.dataset.to = m;
+    }
+  }
+
+  for (const n of nodes) {
+    const p = pos.get(n.key);
+    const kind = fixedKeys.has(n.key) ? 'fixed' : attractorKeys.has(n.key) ? 'attractor' : n.incoming === 0 ? 'source' : '';
+    const tally = profile.cands.map((cd, i) => `${cd.id} ${n.tallies[i]}`).join(', ');
+    const g = s('g', { class: `node ${kind}`, transform: `translate(${p.x},${p.y})`, tabindex: 0 },
+      s('title', {}, `Poll: leader ${id(n.L)}, challenger ${id(n.C)}\nApprovals: ${tally}\nNext: ${n.next.map((k) => k.split('|').map((i) => id(+i)).join('›')).join(', ')}`),
+      s('circle', { r }),
+      s('text', { 'text-anchor': 'middle', dy: '0.35em', 'font-size': Math.min(13, (2 * r - 6) / (label(n).length * 0.6)) }, label(n)));
+    const on = () => {
+      svg.classList.add('focus');
+      g.classList.add('hl');
+      for (const e of edgeEls.get(n.key) ?? []) { e.classList.add('hl'); e.setAttribute('marker-end', 'url(#arrow-hl)'); }
+    };
+    const off = () => {
+      svg.classList.remove('focus');
+      g.classList.remove('hl');
+      for (const e of edgeEls.get(n.key) ?? []) { e.classList.remove('hl'); e.setAttribute('marker-end', 'url(#arrow)'); }
+    };
+    g.addEventListener('mouseenter', on); g.addEventListener('mouseleave', off);
+    g.addEventListener('focus', on); g.addEventListener('blur', off);
+    nodeLayer.append(g);
+  }
+  return svg;
+}
+
+function unit(x, y) { const L = Math.hypot(x, y) || 1; return { x: x / L, y: y / L }; }

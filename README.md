@@ -1,0 +1,79 @@
+# taybif
+
+**An in-browser election analyzer for [ABIF](https://electowiki.org/wiki/ABIF) ballot files.**
+
+Paste or open an ABIF file and taybif shows the usual single-winner results next to two approval-voting analyses that are hard to find elsewhere:
+
+- **Condorcet**: pairwise matrix, Condorcet winner/loser, Smith set, and a full ranking by Ranked Pairs (default), Schulze, Minimax or Copeland
+- **Instant-runoff voting**: round-by-round table with transfers and exhausted ballots
+- **Plurality** and **Borda count**
+- **Approval: critical strategy profiles** (Brams & Sanver 2006): which candidates can win under sincere approval voting, and whether each outcome is unstable, stable (Nash) or strongly stable
+- **Approval: leader-rule poll dynamics** (Laslier 2009): a graph of how polls lead to polls when every voter follows the leader rule, with fixed points, cycles and attractors highlighted
+
+Ties on ballots (`A=B`) and unranked candidates are fully supported. You choose how indifference is handled in the approval analyses: Brams–Fishburn or strict sincerity, what to do with the leader when a voter is indifferent between leader and challenger, and whether ballots are kept admissible. See **[docs.html](docs.html)** for the details of every method and setting.
+
+Everything runs client-side; no ballot data leaves the browser. The **Copy share link** button encodes the ballots and settings into the URL.
+
+## Using it
+
+Open the hosted page, pick an example from **Load example…**, or paste your own ABIF:
+
+```
+{"title": "Tennessee capital"}
+=Memph:[Memphis, TN]
+=Nash:[Nashville, TN]
+=Chat:[Chattanooga, TN]
+=Knox:[Knoxville, TN]
+42:Memph>Nash>Chat>Knox
+26:Nash>Chat>Knox>Memph
+15:Chat>Knox>Nash>Memph
+17:Knox>Chat>Nash>Memph
+```
+
+## Development
+
+The site is plain HTML, CSS and native ES modules. There is no build step and there are no dependencies.
+
+```sh
+python tools/serve.py          # http://localhost:8000  (or: npm run serve)
+node --test                    # unit tests, Node 18+  (or: npm test)
+```
+
+`tools/serve.py` exists because Python's stock `http.server` can serve `.js` as `text/plain` on Windows, which browsers refuse for modules. Any static server that sends correct MIME types also works.
+
+| Path | Contents |
+|---|---|
+| `js/abif.js` | ABIF parser (abif-v0.31 grammar) |
+| `js/profile.js` | ballots → weak orders, voter types |
+| `js/methods/` | plurality, IRV, Borda, pairwise and Condorcet methods |
+| `js/approval.js` | sincere / admissible ballot construction, CSP classification, stability |
+| `js/leader.js` | leader-rule poll dynamics (strategy is pluggable) |
+| `js/render/` | DOM and SVG rendering |
+| `js/analyze.js` | runs everything; DOM-free, so usable from Node |
+| `tests/` | `node:test` suite, including the worked examples from Brams & Sanver (2006) |
+
+### Deploying to GitHub Pages
+
+Push to GitHub, then **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)`**. The `.nojekyll` file makes Pages serve the files as they are.
+
+## Roadmap
+
+- **Poll-assumption dynamics**: a variant of the leader rule in which each voter approves whichever of the two front-runners they prefer, plus everyone ranked above it (a voter with `C > X > L` approves only `C`, where the leader rule would approve `C` and `X`).
+- STAR / score-based analyses using ABIF ratings.
+
+## Acknowledgements
+
+Many thanks to **Rob Lanphier** and the ABIF contributors for the ABIF format and its tooling
+([electorama/abif](https://github.com/electorama/abif), [abiftool](https://github.com/electorama/abiftool),
+the [ABIF web tool](https://abif.electorama.com/awt)). A shared, readable ballot format is what makes a tool like this easy to build.
+
+## References
+
+- Brams, S. J. & Fishburn, P. C. (1978). Approval Voting. *American Political Science Review* 72(3).
+- Brams, S. J. & Sanver, M. R. (2006). Critical strategies under approval voting: Who gets ruled in and ruled out. *Electoral Studies* 25.
+- Alós-Ferrer, C. & Buckenmaier, J. (2018). Strictly Sincere Best Responses under Approval Voting and Arbitrary Preferences. University of Zurich WP 302.
+- Laslier, J.-F. (2009). The Leader Rule: A Model of Strategic Approval Voting in a Large Electorate. *Journal of Theoretical Politics* 21(1).
+
+## License
+
+[MIT](LICENSE)

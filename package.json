@@ -1,0 +1,12 @@
+{
+  "name": "taybif",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Static ABIF election analyzer: Condorcet, IRV, plurality, Borda, approval critical strategy profiles and leader-rule poll dynamics.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "serve": "python tools/serve.py 8000"
+  },
+  "license": "MIT"
+}
