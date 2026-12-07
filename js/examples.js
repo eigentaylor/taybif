@@ -17,6 +17,18 @@ export const EXAMPLES = [
 `,
   },
   {
+    id: 'four-way',
+    label: 'Four rules, four winners',
+    abif: `# Plurality, IRV, Borda and Condorcet each elect a different candidate:
+# plurality D, IRV A, Borda B, Condorcet winner C.
+{"title": "Four rules, four winners"}
+25:A>C>B>D
+22:B>A>C>D
+26:C>B>A>D
+27:D>B>C>A
+`,
+  },
+  {
     id: 'ties',
     label: 'Ties and truncation',
     abif: `# Ballots with ties (=) and unranked candidates (implicitly tied for last).
