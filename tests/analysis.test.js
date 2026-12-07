@@ -68,6 +68,33 @@ test('Tennessee: plurality Memphis, IRV Knoxville, Condorcet Nashville', () => {
   assert.deepEqual(ids(borda(profile).winners), ['Nash']);
 });
 
+test('poll dynamics: LeGrand example has a leader-rule cycle beside a fixed point', () => {
+  const { profile, idx } = load(ex('legrand-cycle'));
+  assert.equal(condorcetWinner(pairwise(profile)), idx('B'));
+  const d = pollDynamics(profile, DEFAULT_SETTINGS);
+  const k = (L, C) => `${idx(L)}|${idx(C)}`;
+  assert.deepEqual(d.fixed.map((nd) => nd.key), [k('B', 'C')]);
+  const cycle = d.attractors.find((c) => c.length > 1);
+  assert.deepEqual([...cycle].sort(), [k('A', 'B'), k('C', 'B'), k('D', 'B')].sort());
+});
+
+test('real-world and literature examples: plurality / IRV / Condorcet', () => {
+  const cases = [
+    // [id, plurality, IRV, Condorcet winner]
+    ['ak2022special', 'Peltola', 'Peltola', 'Begich'],
+    ['ak2022general', 'Peltola', 'Peltola', 'Peltola'],
+    ['burlington2009', 'Wright', 'Kiss', 'Montroll'],
+    ['sass', 'B', 'C', 'B'],
+    ['tims1985', 'C', 'C', 'C'],
+  ];
+  for (const [id, plur, ir, cw] of cases) {
+    const { profile, ids } = load(ex(id));
+    assert.deepEqual(ids(plurality(profile).winners), [plur], `${id} plurality`);
+    assert.deepEqual(ids(irv(profile).winners), [ir], `${id} IRV`);
+    assert.equal(profile.cands[condorcetWinner(pairwise(profile))].id, cw, `${id} Condorcet`);
+  }
+});
+
 test('Brams–Sanver Example 3: fixed rules miss the Condorcet winner', () => {
   const { profile, ids } = load('6:a>b>c\n4:b>a>c\n4:b>c>a\n3:c>a>b\n');
   assert.deepEqual(ids(plurality(profile).winners), ['b']);
