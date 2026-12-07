@@ -158,6 +158,15 @@ export function bordaCard(profile, r) {
     h('p', { class: 'small muted' }, `Maximum possible: ${fmt(max * profile.total)}.`), DOC('borda'));
 }
 
+// ---------- Approval: shared ----------
+// One row per voter type: how many voters, their preference, and the approval ballot they cast.
+function ballotTable(profile, N, ballots) {
+  return h('table', { class: 'tbl compact' },
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
+    h('tbody', {}, profile.types.map((t, k) => h('tr', {},
+      h('td', { class: 'num' }, fmt(t.count)), h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(ballots[k])))))));
+}
+
 // ---------- Approval: CSP ----------
 const STATUS = {
   unique: ['Unique AV outcome', 'win'],
@@ -180,10 +189,7 @@ export function cspCard(profile, r) {
     const tallyStr = [...Array(profile.n).keys()].sort((p, q) => row.tallies[q] - row.tallies[p] || p - q)
       .map((i) => h('span', { class: `tally ${row.winners.includes(i) ? 'top' : ''}` }, `${N.id(i)} ${fmt(row.tallies[i])}`));
     const detail = h('details', {}, h('summary', {}, 'Ballots'),
-      h('table', { class: 'tbl compact' },
-        h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
-        h('tbody', {}, profile.types.map((t, k) => h('tr', {},
-          h('td', { class: 'num' }, fmt(t.count)), h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(row.ballots[k]))))))),
+      ballotTable(profile, N, row.ballots),
       row.deviation ? h('p', { class: 'small' }, 'Profitable deviation: the ', fmt(profile.types[row.deviation.type].count), ' voter(s) with ',
         h('code', {}, typeLabel(profile, profile.types[row.deviation.type])), ' switch to ', h('code', {}, N.setStr(row.deviation.ballot)),
         ', electing ', N.chips(row.deviation.winners), '.') : null);
@@ -219,9 +225,39 @@ export function leaderCard(profile, r, ui) {
   const many = d.nodes.length > 30;
   const hide = ui.hideSources ?? many;
 
+  // Clicking a node shows that poll's ballots and tally below the graph.
+  if (ui.selectedPoll && !d.byKey.has(ui.selectedPoll)) ui.selectedPoll = null;
+  const detail = h('div', { class: 'poll-detail-wrap' });
+  let graph = null;
+  const select = (key) => {
+    ui.selectedPoll = key === ui.selectedPoll ? null : key;
+    graph?.select(ui.selectedPoll);
+    showDetail();
+  };
+  const showDetail = () => {
+    const n = ui.selectedPoll && d.byKey.get(ui.selectedPoll);
+    if (!n) { detail.replaceChildren(); return; }
+    const top = Math.max(...n.tallies);
+    const fixed = n.next.includes(n.key);
+    detail.replaceChildren(h('div', { class: 'poll-detail' },
+      h('h3', {}, 'Poll ', h('span', { class: `badge ${fixed ? 'win' : ''}` }, pollStr(n.key)),
+        fixed ? h('span', { class: 'small muted' }, 'fixed point') : null,
+        h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: () => select(n.key) }, '×')),
+      h('p', { class: 'small' }, 'Approval tally: ',
+        [...Array(profile.n).keys()].sort((p, q) => n.tallies[q] - n.tallies[p] || p - q)
+          .map((i) => h('span', { class: `tally ${n.tallies[i] === top ? 'top' : ''}` }, `${N.id(i)} ${fmt(n.tallies[i])}`))),
+      h('p', { class: 'small' }, n.next.length > 1 ? 'Next polls (tie): ' : 'Next poll: ',
+        n.next.map((k, j) => [j ? ' ' : null,
+          h('button', { class: 'linkbtn', type: 'button', title: 'Show this poll', onclick: () => select(k) }, pollStr(k))])),
+      h('div', { class: 'scroll' }, ballotTable(profile, N, n.ballots))));
+  };
   const graphWrap = h('div', { class: 'graph-wrap' });
-  const draw = (hs) => { graphWrap.replaceChildren(pollGraph(profile, d, { hideSources: hs })); };
+  const draw = (hs) => {
+    graph = pollGraph(profile, d, { hideSources: hs, selected: ui.selectedPoll, onSelect: select });
+    graphWrap.replaceChildren(graph);
+  };
   draw(hide);
+  showDetail();
   const toggle = h('label', { class: 'check small' },
     h('input', { type: 'checkbox', checked: hide, onchange: (e) => { ui.hideSources = e.target.checked; draw(e.target.checked); } }),
     ' Hide polls that no poll leads to');
@@ -252,6 +288,7 @@ export function leaderCard(profile, r, ui) {
       h('span', { class: 'legend-inline small' },
         h('span', { class: 'dot fixed' }), ' fixed point ', h('span', { class: 'dot attractor' }), ' attractor ', h('span', { class: 'dot source' }), ' unreachable')),
     graphWrap,
-    h('p', { class: 'small muted' }, `L~C indifference: ${r.settings.leaderTie === 'approve' ? 'approve L' : "don't approve L"}. Hover a node to highlight its arrows.`),
+    h('p', { class: 'small muted' }, `L~C indifference: ${r.settings.leaderTie === 'approve' ? 'approve L' : "don't approve L"}. Hover a node to highlight its arrows; click it to see the ballots cast in that poll.`),
+    detail,
     table, DOC('leader'));
 }

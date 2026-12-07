@@ -178,6 +178,15 @@ details[open] summary { margin-bottom: 0.4rem; }
 .pollgraph .node.attractor circle { fill: #2a2417; stroke: var(--tie); stroke-width: 2; }
 .pollgraph .node.source { opacity: 0.55; }
 .pollgraph .node.hl circle { stroke: var(--accent); stroke-width: 2.5; }
+.pollgraph .node[role=button] { cursor: pointer; }
+.pollgraph .node.selected circle { stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: 4 2; }
+.pollgraph .node:focus-visible circle { stroke: var(--accent); stroke-width: 3; }
+.poll-detail { margin-top: 0.6rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.poll-detail h3 { margin: 0 0 0.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.poll-detail p { margin: 0.3rem 0; }
+.poll-detail .linkbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); font-family: var(--mono); font-size: 0.84rem; padding: 0.05rem 0.4rem; cursor: pointer; }
+.poll-detail .linkbtn:hover { border-color: var(--accent); }
+.poll-detail .close { margin-left: auto; }
 
 /* ---------- docs page ---------- */
 .doc { max-width: 860px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }

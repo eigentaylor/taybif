@@ -2,7 +2,7 @@
 // arrows point to the poll(s) that result when every voter follows the strategy.
 import { s } from './dom.js';
 
-export function pollGraph(profile, dyn, { hideSources = false } = {}) {
+export function pollGraph(profile, dyn, { hideSources = false, selected = null, onSelect = null } = {}) {
   const id = (i) => profile.cands[i].id;
   const attractorKeys = new Set(dyn.attractors.flat());
   const fixedKeys = new Set(dyn.fixed.map((n) => n.key));
@@ -73,11 +73,12 @@ export function pollGraph(profile, dyn, { hideSources = false } = {}) {
     }
   }
 
+  const nodeEls = new Map();
   for (const n of nodes) {
     const p = pos.get(n.key);
     const kind = fixedKeys.has(n.key) ? 'fixed' : attractorKeys.has(n.key) ? 'attractor' : n.incoming === 0 ? 'source' : '';
     const tally = profile.cands.map((cd, i) => `${cd.id} ${n.tallies[i]}`).join(', ');
-    const g = s('g', { class: `node ${kind}`, transform: `translate(${p.x},${p.y})`, tabindex: 0 },
+    const g = s('g', { class: `node ${kind}`, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: onSelect ? 'button' : null },
       s('title', {}, `Poll: leader ${id(n.L)}, challenger ${id(n.C)}\nApprovals: ${tally}\nNext: ${n.next.map((k) => k.split('|').map((i) => id(+i)).join('›')).join(', ')}`),
       s('circle', { r }),
       s('text', { 'text-anchor': 'middle', dy: '0.35em', 'font-size': Math.min(13, (2 * r - 6) / (label(n).length * 0.6)) }, label(n)));
@@ -93,8 +94,20 @@ export function pollGraph(profile, dyn, { hideSources = false } = {}) {
     };
     g.addEventListener('mouseenter', on); g.addEventListener('mouseleave', off);
     g.addEventListener('focus', on); g.addEventListener('blur', off);
+    if (onSelect) {
+      g.addEventListener('click', () => onSelect(n.key));
+      g.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(n.key); }
+      });
+    }
+    nodeEls.set(n.key, g);
     nodeLayer.append(g);
   }
+  // Marks one node as selected (or none) without redrawing.
+  svg.select = (key) => {
+    for (const [k, el] of nodeEls) el.classList.toggle('selected', k === key);
+  };
+  svg.select(selected);
   return svg;
 }
 
