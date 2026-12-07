@@ -112,10 +112,19 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .tbl.summary th a { color: var(--text); }
 .tbl tr.skipped td { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(143, 152, 168, 0.4); }
 .tbl tr.fixedrow td { background: var(--win-soft); }
+.tbl tr { scroll-margin-top: 5.5rem; }
+.tbl.narrow { width: auto; min-width: 16rem; }
+.tbl tr.open > th, .tbl tr.open > td { border-bottom-color: transparent; background: var(--surface-2); }
+.tbl tr.detail-row > td { background: var(--bg); padding: 0.75rem 0.9rem 0.9rem; border-bottom: 1px solid var(--border); }
+.csp-detail { display: flex; flex-direction: column; gap: 1rem; }
+.csp-detail h3 { margin: 0 0 0.4rem; }
+.csp-detail p { margin: 0.35rem 0; }
+.subsec { margin-top: 1rem; }
+.scroll-y { max-height: 360px; overflow: auto; }
 .tbl td.elim { color: var(--loss); }
 
 .matrix { width: auto; }
-.matrix th, .matrix td { text-align: center; min-width: 3.2rem; }
+.matrix th, .matrix td { text-align: center; min-width: 3.8rem; }
 .matrix td.win { background: var(--win-soft); color: var(--win); }
 .matrix td.loss { background: var(--loss-soft); color: var(--loss); }
 .matrix td.draw { background: var(--tie-soft); color: var(--tie); }
@@ -131,6 +140,11 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .tbl td.tallies { display: table-cell; }
 .tally { white-space: nowrap; margin-right: 0.55rem; }
 .tally.top { color: var(--win); font-weight: 600; }
+.pct { color: var(--muted); font-size: 0.78em; font-weight: 400; font-variant-numeric: tabular-nums; }
+.pct.block { display: block; margin-left: 0; line-height: 1.2; }
+.matrix td.win .pct, .matrix td.loss .pct, .matrix td.draw .pct { color: inherit; opacity: 0.75; }
+.tbl td.elim .pct { color: inherit; opacity: 0.75; }
+.tally-compare { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; align-items: baseline; margin: 0.5rem 0; }
 
 /* ---------- chips & badges ---------- */
 .chip {
@@ -140,6 +154,14 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .chip.win { background: var(--win-soft); border-color: rgba(139, 209, 124, 0.35); color: var(--win); }
 .chip.loss { background: var(--loss-soft); border-color: rgba(242, 122, 138, 0.35); color: var(--loss); }
 .chip.tie { background: var(--tie-soft); border-color: rgba(227, 184, 103, 0.35); color: var(--tie); }
+button.chipbtn { font-family: var(--mono); line-height: inherit; color: var(--text); cursor: pointer; }
+button.chipbtn.win { color: var(--win); }
+button.chipbtn.tie { color: var(--tie); }
+button.chipbtn:hover, button.chipbtn:focus-visible { border-color: var(--accent); outline: none; text-decoration: underline; }
+
+@keyframes flash { from { background-color: rgba(122, 162, 247, 0.35); } }
+.flash, tr.flash > th, tr.flash > td { animation: flash 1.8s ease-out; }
+tr.flash { animation: none; }
 .badge { display: inline-block; font-size: 0.76rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; margin-left: 0.25rem; }
 td > .badge:first-child { margin-left: 0; }
 .badge.win { background: var(--win-soft); color: var(--win); }
@@ -184,8 +206,8 @@ details[open] summary { margin-bottom: 0.4rem; }
 .poll-detail { margin-top: 0.6rem; border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; }
 .poll-detail h3 { margin: 0 0 0.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .poll-detail p { margin: 0.3rem 0; }
-.poll-detail .linkbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); font-family: var(--mono); font-size: 0.84rem; padding: 0.05rem 0.4rem; cursor: pointer; }
-.poll-detail .linkbtn:hover { border-color: var(--accent); }
+.linkbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); font-family: var(--mono); font-size: 0.84rem; padding: 0.05rem 0.4rem; cursor: pointer; white-space: nowrap; }
+.linkbtn:hover, .linkbtn:focus-visible { border-color: var(--accent); outline: none; }
 .poll-detail .close { margin-left: auto; }
 
 /* ---------- docs page ---------- */

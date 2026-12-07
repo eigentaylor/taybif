@@ -110,7 +110,10 @@ export function analyzeCSP(profile, s = DEFAULT_SETTINGS) {
     const ballots = types.map((t) => cspBallot(t, x, s));
     const tallies = tallyTypes(n, types, ballots);
     const winners = argmaxSet(tallies);
-    const row = { x, ballots, tallies, winners, status: null, stability: null, deviation: null, beatenBy: [] };
+    const row = {
+      x, ballots, tallies, winners, status: null, stability: null, deviation: null, beatenBy: [],
+      why: null, closest: null, coalition: null,
+    };
 
     if (!winners.includes(x)) {
       row.status = 'none';
@@ -120,25 +123,89 @@ export function analyzeCSP(profile, s = DEFAULT_SETTINGS) {
     } else {
       row.status = 'unique';
       // Nash stability at CSP(x): can all voters of one type switch to another sincere ballot
-      // and produce an outcome they prefer (Kelly extension)?
-      outer: for (let k = 0; k < types.length; k++) {
+      // and produce an outcome they prefer (Kelly extension)? While checking, record each type's
+      // best failed attempt so a stable outcome can be explained.
+      const why = [];
+      for (let k = 0; k < types.length && !row.deviation; k++) {
         const t = types[k];
+        if (t.allIndifferent || t.rank[x] === 0) { why.push({ type: k, verdict: 'content' }); continue; }
         const { ballots: opts, truncated } = sincereBallots(t, s);
         truncatedAny ||= truncated;
+        // x still wins with tally v: how far behind x is the strongest candidate this type prefers to x?
+        const gap = (B, v, W) => {
+          let target = -1;
+          for (let y = 0; y < n; y++) if (t.rank[y] < t.rank[x] && (target < 0 || v[y] > v[target])) target = y;
+          return { type: k, verdict: 'short', ballot: B, tallies: v, winners: W, target, shortfall: v[x] - v[target] };
+        };
+        // Start from the current ballot: if no switch narrows the gap, keeping it is their best try.
+        let backfire = null, short = gap(ballots[k], tallies, winners);
         for (const B of opts) {
           if (sameSet(B, ballots[k])) continue;
           const v = tallies.slice();
           ballots[k].forEach((i) => (v[i] -= t.count));
           B.forEach((i) => (v[i] += t.count));
           const W = argmaxSet(v);
-          if (kellyBetter(t, W, x)) { row.deviation = { type: k, ballot: B, winners: W, tallies: v }; break outer; }
+          if (kellyBetter(t, W, x)) { row.deviation = { type: k, ballot: B, winners: W, tallies: v }; break; }
+          if (W.length !== 1 || W[0] !== x) {
+            // Outcome changes, but not in this type's favour: keep the change that is best for them.
+            const best = Math.min(...W.map((w) => t.rank[w]));
+            if (!backfire || best < backfire.best) backfire = { type: k, verdict: 'backfire', ballot: B, tallies: v, winners: W, best };
+          } else {
+            const g = gap(B, v, W);
+            if (g.shortfall < short.shortfall) short = g;
+          }
         }
+        why.push(backfire ?? short);
       }
       if (row.deviation) row.stability = 'unstable';
-      else if (cw === x) row.stability = 'strong';
-      else row.stability = 'stable';
+      else {
+        row.why = why;
+        row.closest = why.filter((w) => w.verdict === 'short').reduce((a, b) => (!a || b.shortfall < a.shortfall ? b : a), null);
+        if (cw === x && profile.strict) row.stability = 'strong';
+        else {
+          // Not the Condorcet winner (or ties make Prop. 10 only indicative): look for a coalition.
+          row.coalition = findCoalition(profile, row, P, s);
+          row.stability = cw === x && !row.coalition ? 'strong' : 'stable';
+        }
+      }
     }
     rows.push(row);
   }
   return { rows, condorcetWinner: cw, strictPrefs: profile.strict, truncated: truncatedAny, settings: s };
+}
+
+// The smallest sincere (and, if enforced, admissible) ballot of type t that approves y:
+// y plus everything strictly preferred to it (plus y's whole tier under strict sincerity).
+export function minSincere(t, y, s) {
+  const set = new Set([y]);
+  t.rank.forEach((r, i) => { if (r < t.rank[y] || (s.sincerity === 'strict' && r === t.rank[y])) set.add(i); });
+  return repair(t, set, s);
+}
+
+// Coalition counterexample to strong stability at CSP(x). For each rival y (biggest pairwise margin over x
+// first), every voter type preferring y to x casts its smallest sincere ballot containing y, which is the best
+// ballot for y against every other candidate. Members for whom the result is not better than x drop out and the
+// rest try again. Returns the first coalition whose every member gains, or null. A heuristic: not exhaustive.
+export function findCoalition(profile, row, P, s) {
+  const { n, types } = profile;
+  const x = row.x;
+  const rivals = [...Array(n).keys()].filter((y) => y !== x)
+    .sort((a, b) => (P[b][x] - P[x][b]) - (P[a][x] - P[x][a]) || a - b);
+  for (const y of rivals) {
+    const members = new Set(types.map((_, k) => k).filter((k) => types[k].rank[y] < types[k].rank[x]));
+    while (members.size >= 2) {
+      const ballots = types.map((t, k) => (members.has(k) ? minSincere(t, y, s) : row.ballots[k]));
+      const tallies = tallyTypes(n, types, ballots);
+      const winners = argmaxSet(tallies);
+      const losers = [...members].filter((k) => !kellyBetter(types[k], winners, x));
+      if (!losers.length) {
+        // Report only the groups that actually switch ballots; the others need no coordination.
+        const changed = [...members].filter((k) => !sameSet(ballots[k], row.ballots[k]));
+        if (!changed.length) break;
+        return { y, members: changed, ballots: new Map(changed.map((k) => [k, ballots[k]])), tallies, winners };
+      }
+      losers.forEach((k) => members.delete(k));
+    }
+  }
+  return null;
 }

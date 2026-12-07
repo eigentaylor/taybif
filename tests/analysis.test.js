@@ -68,6 +68,14 @@ test('Tennessee: plurality Memphis, IRV Knoxville, Condorcet Nashville', () => {
   assert.deepEqual(ids(borda(profile).winners), ['Nash']);
 });
 
+test('four-way: plurality D, IRV A, Borda B, Condorcet C', () => {
+  const { profile, ids } = load(ex('four-way'));
+  assert.deepEqual(ids(plurality(profile).winners), ['D']);
+  assert.deepEqual(ids(irv(profile).winners), ['A']);
+  assert.deepEqual(ids(borda(profile).winners), ['B']);
+  assert.equal(profile.cands[condorcetWinner(pairwise(profile))].id, 'C');
+});
+
 test('poll dynamics: LeGrand example has a leader-rule cycle beside a fixed point', () => {
   const { profile, idx } = load(ex('legrand-cycle'));
   assert.equal(condorcetWinner(pairwise(profile)), idx('B'));
@@ -162,6 +170,48 @@ test('Example 8: Condorcet loser a is stable; b strongly stable', () => {
   const { out } = status('bs8');
   assert.equal(out.a, 'stable');
   assert.equal(out.b, 'strong');
+});
+
+// ---------- stability explanations & coalitions ----------
+
+test('Example 1: why a is stable, and the coalition that breaks strong stability', () => {
+  const { a, profile, ids } = status('bs1');
+  const row = a.rows[0]; // a
+  const label = (k) => profile.types[k].tiers.map((t) => ids(t).join('=')).join('>');
+  const why = Object.fromEntries(row.why.map((w) => [label(w.type), [w.verdict, w.shortfall]]));
+  assert.deepEqual(why, { 'a>b>c>d': ['content', undefined], 'b>c>a>d': ['short', 1], 'd>b>c>a': ['short', 1] });
+  assert.equal(row.closest.shortfall, 1);
+  // CSP(a): a 5, b 2. The b>c>a>d voters drop a ({b}); the d>b>c>a voters add b ({b, d}): b 4, a 3.
+  assert.deepEqual(ids([row.coalition.y]), ['b']);
+  assert.deepEqual(ids(row.coalition.winners), ['b']);
+  assert.equal(row.coalition.members.length, 2);
+  assert.equal(a.rows[1].coalition, null); // b is the Condorcet winner with strict preferences: not searched
+});
+
+test('Example 8: stable a is broken by a coalition for the Condorcet winner b', () => {
+  const { a, ids } = status('bs8');
+  assert.deepEqual(ids(a.rows[0].coalition.winners), ['b']);
+});
+
+test('coalitions report only groups that switch ballots', () => {
+  const { a, profile } = status('burlington2009');
+  const row = a.rows[profile.index.get('Kiss')];
+  assert.equal(row.stability, 'stable');
+  for (const k of row.coalition.members) assert.notDeepEqual([...row.coalition.ballots.get(k)].sort(), [...row.ballots[k]].sort());
+});
+
+test('ties: no coalition found for C; a group with no better ballot keeps its current one', () => {
+  const { a, out, profile } = status('ties');
+  assert.equal(out.C, 'stable');
+  assert.equal(out.B, 'strong'); // Condorcet winner, weak preferences, coalition search finds nothing
+  const row = a.rows[profile.index.get('C')];
+  assert.equal(row.coalition, null);
+  // D > A = B = C ranks C last; admissibility leaves {D} as its only ballot. Not "content": D trails C by 60.
+  const k = profile.types.findIndex((t) => t.count === 15);
+  const w = row.why.find((x) => x.type === k);
+  assert.equal(w.verdict, 'short');
+  assert.equal(w.shortfall, 60);
+  assert.equal(w.ballot, row.ballots[k]);
 });
 
 // ---------- indifference handling ----------

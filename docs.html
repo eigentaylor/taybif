@@ -90,6 +90,12 @@
     </ul>
     <p>Candidates on the same tier are <em>indifferent</em> for that voter. Indifference matters a lot for approval
       voting, and section <a href="#indifference">8</a> explains how it is handled.</p>
+    <h3 id="percentages">Percentages</h3>
+    <p>Every percentage in the results is a share of <strong>all voters</strong>, blank and truncated ballots included.
+      The denominator is the same everywhere, so the gaps mean something. In the pairwise matrix, if 40% prefer A to B and
+      33% prefer B to A, the missing 27% did not rank A against B. In IRV, the Exhausted row shows the share of all voters
+      whose ballots no longer count. Approval tallies read as “approved by p% of voters”. The one exception is IRV's
+      tooltip, which also gives each candidate's share of <em>continuing</em> votes, because that is what decides a majority.</p>
 
     <!-- ===================================================== -->
     <h2 id="condorcet">3. Pairwise &amp; Condorcet methods</h2>
@@ -128,7 +134,8 @@
 
     <!-- ===================================================== -->
     <h2 id="plurality">5. Plurality</h2>
-    <p>Only first preferences count. A ballot with several candidates tied for first splits its vote equally among them.</p>
+    <p>Only first preferences count. A ballot with several candidates tied for first splits its vote equally among them.
+      Shares are of all voters, so blank ballots count in the denominator and are listed with their own share.</p>
 
     <!-- ===================================================== -->
     <h2 id="borda">6. Borda count</h2>
@@ -136,6 +143,8 @@
       first choice, <span class="math">n−2</span> to the second, and so on down to 0. For general ballots, a listed candidate
       earns 1 point for each candidate ranked strictly below it (unranked candidates included) and ½ point for each
       candidate tied with it. Unranked candidates get 0. With full strict rankings this is exactly the usual Borda count.</p>
+    <p>Next to each score, the card shows the <strong>average points per voter</strong> (score ÷ all voters), which runs from
+      0 to <span class="math">n−1</span>.</p>
 
     <!-- ===================================================== -->
     <h2 id="approval">7. Approval voting background</h2>
@@ -208,7 +217,9 @@
         <tr><td><span class="badge loss">Not an AV outcome</span></td><td>Someone beats X even at CSP(X). The candidates who do are listed.</td></tr>
       </tbody>
     </table>
-    <p>Expanding <em>Ballots</em> shows every voter type's ballot at CSP(X).</p>
+    <p>Each row's <em>Details</em> button opens a full-width panel beneath it. It shows the explanation of the row's
+      stability (below), the distinct approval ballots cast at CSP(X) with how many voters cast each, and, one level
+      further down, every voter type's ballot. Clicking a candidate in the Summary card opens its panel.</p>
 
     <h3>Worked example (Brams &amp; Sanver, Example 1)</h3>
 <pre><code>3:a>b>c>d
@@ -227,14 +238,47 @@
         deviation it finds.</li>
       <li><strong>Strongly stable</strong> (strong Nash): no coalition of types can coordinate to produce an outcome all its
         members prefer. By Brams &amp; Sanver's Proposition 10, a unique outcome is strongly stable exactly when it is the unique
-        Condorcet winner. taybif uses that characterisation. Since it is proved for strict preferences, the label carries an
-        asterisk when ballots contain ties or unranked candidates.</li>
+        Condorcet winner. taybif uses that characterisation. Since it is proved for strict preferences, with ties or unranked
+        candidates the label carries an asterisk and also requires that the <a href="#coalitions">coalition search</a> finds
+        no counterexample.</li>
       <li><strong>Unstable</strong>: some voter type has a profitable deviation.</li>
     </ul>
     <p>Deviations can produce ties, so a deviation counts as profitable if the new winning <em>set</em> beats X under the
       <strong>Kelly extension</strong>: every new winner is at least as good as X for the deviating voters, and at least one is
       strictly better. This matches Brams &amp; Sanver's assumption that a voter with <code>a &gt; b</code> prefers
       <code>a</code> to <code>{a, b}</code> to <code>b</code>.</p>
+
+    <h3 id="why-stable">Why is it stable?</h3>
+    <p>Stability says that <em>no</em> profitable deviation exists, which is hard to show directly. The Details panel
+      shows instead what each voter group can do and why it is not enough. While checking Nash stability, taybif tries
+      every sincere ballot for every group and keeps each group's best failed attempt:</p>
+    <table class="tbl">
+      <tbody>
+        <tr><td><span class="badge win">Content</span></td><td>X is in the group's top tier (or the group is indifferent between all candidates), so no outcome is better for them.</td></tr>
+        <tr><td><span class="badge tie">Short by d</span></td><td>No ballot changes the winner. With the group's best ballot, the strongest candidate it prefers to X still trails X by <em>d</em> votes. If no switch narrows the gap, their best try is to keep their current ballot.</td></tr>
+        <tr><td><span class="badge loss">Backfires</span></td><td>The group can change the winner, but only to an outcome it likes no better than X. The panel shows the change that is best for them.</td></tr>
+      </tbody>
+    </table>
+    <p>The <strong>closest threat</strong> is the “short” group with the smallest gap: a rough measure of how robust the outcome is.
+      For an unstable outcome the panel shows the profitable deviation, with the tally before and after.</p>
+    <p>For a <strong>strongly stable</strong> outcome the reason is positive: X beats every rival head-to-head, so for any
+      rival Y the voters who prefer Y to X are outnumbered. The panel lists X's pairwise results.</p>
+
+    <h3 id="coalitions">Coalition counterexamples</h3>
+    <p>A stable outcome that is not the Condorcet winner is not strongly stable (Prop. 10). Voters from <em>different</em>
+      groups acting together could do better. taybif searches for such a coalition:</p>
+    <ol>
+      <li>Try each rival Y in order of its pairwise margin over X, largest first.</li>
+      <li>Every voter type that prefers Y to X switches to its smallest sincere (and, if enforced, admissible) ballot that
+        approves Y: Y plus everything it prefers to Y. That is the best ballot for Y against every other candidate.
+        Everyone else keeps their CSP(X) ballot.</li>
+      <li>If the new winner is not better than X (Kelly extension) for some members, they drop out and the rest try again.</li>
+      <li>The first coalition in which every member gains is shown, listing only the groups that actually switch ballots.</li>
+    </ol>
+    <p>The search is a heuristic, not an exhaustive one. With strict preferences, Prop. 10 guarantees that a coalition exists
+      when X is not the Condorcet winner, so if the search finds none, the panel says so. With ties or unranked candidates,
+      Prop. 10 is not proved, so taybif also runs the search for a Condorcet winner. If a coalition is found, the label is
+      downgraded from “strongly stable” to “stable”. If none is found, the label stays, with an asterisk.</p>
 
     <!-- ===================================================== -->
     <h2 id="leader">10. Leader-rule poll dynamics</h2>

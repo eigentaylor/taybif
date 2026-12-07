@@ -1,5 +1,5 @@
 // Builds the result cards from analysis output.
-import { h, fmt, pct, card, bar } from './dom.js';
+import { h, fmt, pct, pctTag, card, bar, jumpTo } from './dom.js';
 import { typeLabel } from '../profile.js';
 import { pollGraph } from './graph.js';
 import { CONDORCET_METHODS } from '../methods/condorcet.js';
@@ -11,37 +11,72 @@ export function names(profile) {
   const list = (arr) => (arr.length ? arr.map(id).join(', ') : '—');
   const chip = (i, cls = '') => h('span', { class: `chip ${cls}`, title: profile.cands[i].name }, id(i));
   const chips = (arr, cls) => (arr.length ? arr.map((i) => chip(i, cls)) : h('span', { class: 'muted' }, '—'));
+  const chipBtn = (i, cls, onclick) =>
+    h('button', { type: 'button', class: `chip chipbtn ${cls}`, title: `${profile.cands[i].name}: show details`, onclick }, id(i));
   const setStr = (set) => (set.size ? `{${[...set].sort((a, b) => a - b).map(id).join(', ')}}` : '∅ (abstain)');
-  return { id, list, chip, chips, setStr };
+  return { id, list, chip, chips, chipBtn, setStr };
+}
+
+const plural = (x, one, many = `${one}s`) => (x === 1 ? one : many);
+
+// Approval tally strip, highest first, each with its share of all voters.
+function tallySpans(profile, N, tallies, top = null) {
+  const max = Math.max(...tallies);
+  const isTop = (i) => (top ? top.includes(i) : tallies[i] === max);
+  return [...Array(profile.n).keys()].sort((p, q) => tallies[q] - tallies[p] || p - q)
+    .map((i) => h('span', { class: `tally ${isTop(i) ? 'top' : ''}` }, `${N.id(i)} ${fmt(tallies[i])} `, pctTag(tallies[i], profile.total)));
+}
+
+// "Before" and "after" tally strips for a deviation.
+function tallyCompare(profile, N, before, beforeW, after, afterW) {
+  return h('div', { class: 'tally-compare small' },
+    h('span', { class: 'muted' }, 'Before'), h('div', { class: 'tallies' }, tallySpans(profile, N, before, beforeW)),
+    h('span', { class: 'muted' }, 'After'), h('div', { class: 'tallies' }, tallySpans(profile, N, after, afterW)));
 }
 
 // ---------- Summary ----------
-export function summaryCard(profile, r) {
+export function summaryCard(profile, r, ui) {
   const N = names(profile);
-  const winRow = (label, anchor, winners, extra) =>
-    h('tr', {}, h('th', {}, h('a', { href: `#${anchor}` }, label)),
-      h('td', {}, N.chips(winners, winners.length > 1 ? 'tie' : 'win'), winners.length > 1 ? h('span', { class: 'muted small' }, ' tie') : null),
-      h('td', { class: 'muted small' }, extra ?? ''));
+  const cardLink = (label, anchor) =>
+    h('a', { href: `#${anchor}`, onclick: (e) => { e.preventDefault(); jumpTo(document.getElementById(anchor), 'start'); } }, label);
+  // Jump to a candidate's row inside a card (rows carry data-cand="i" or "i j" for tiers).
+  const toRow = (anchor) => (i) => () =>
+    jumpTo(document.querySelector(`#${anchor} [data-cand~="${i}"]`) ?? document.getElementById(anchor));
+  // isList: the row lists every qualifying candidate (approval rows), so several chips are not a tie.
+  const chipCell = (winners, onPick, isList) => {
+    const tie = !isList && winners.length > 1;
+    return h('td', {}, winners.length ? winners.map((i) => N.chipBtn(i, tie ? 'tie' : 'win', onPick(i))) : h('span', { class: 'muted' }, '—'),
+      tie ? h('span', { class: 'muted small' }, ' tie') : null);
+  };
+  const winRow = (label, anchor, winners, extra, onPick = toRow(anchor), isList = false) =>
+    h('tr', {}, h('th', {}, cardLink(label, anchor)), chipCell(winners, onPick, isList), h('td', { class: 'muted small' }, extra ?? ''));
+
   const csp = r.csp.rows;
   const unique = csp.filter((x) => x.status === 'unique').map((x) => x.x);
   const stable = csp.filter((x) => x.stability === 'stable' || x.stability === 'strong').map((x) => x.x);
   const fixedLeaders = [...new Set(r.dyn.fixed.map((n) => n.L))];
   const showNames = profile.cands.some((c) => c.name !== c.id);
+  const toCsp = (x) => () => jumpTo(ui.openCsp?.(x), 'start');
+  const toPoll = (L) => () => {
+    const node = r.dyn.fixed.find((n) => n.L === L);
+    if (!node || !ui.selectPoll) return;
+    ui.selectPoll(node.key);
+    jumpTo(document.querySelector('#leader .poll-detail'));
+  };
 
   return card('summary', 'Summary', `${fmt(profile.total)} ballots · ${profile.n} candidates · ${profile.types.length} distinct preference orders`,
     h('table', { class: 'tbl summary' },
       h('tbody', {},
         winRow(`Condorcet: ${CONDORCET_METHODS[r.settings.condorcet].name}`, 'condorcet', r.cond.winners,
           r.cw !== null ? `${N.id(r.cw)} is the Condorcet winner` : 'no Condorcet winner'),
-        winRow('Instant-runoff (IRV)', 'irv', r.irv.winners, `${r.irv.rounds.length} round${r.irv.rounds.length > 1 ? 's' : ''}`),
+        winRow('Instant-runoff (IRV)', 'irv', r.irv.winners, `${r.irv.rounds.length} ${plural(r.irv.rounds.length, 'round')}`),
         winRow('Plurality', 'plurality', r.plur.winners),
         winRow('Borda count', 'borda', r.borda.winners),
-        h('tr', {}, h('th', {}, h('a', { href: '#csp' }, 'Approval: unique AV outcomes')), h('td', {}, N.chips(unique, 'win')),
-          h('td', { class: 'muted small' }, 'winners of their own critical strategy profile')),
-        h('tr', {}, h('th', {}, h('a', { href: '#csp' }, 'Approval: stable outcomes')), h('td', {}, N.chips(stable, 'win')),
-          h('td', { class: 'muted small' }, 'Nash-stable at their CSP')),
-        h('tr', {}, h('th', {}, h('a', { href: '#leader' }, 'Leader rule: fixed-point leaders')), h('td', {}, N.chips(fixedLeaders, 'win')),
-          h('td', { class: 'muted small' }, `${r.dyn.fixed.length} self-consistent poll${r.dyn.fixed.length === 1 ? '' : 's'}`)))),
+        winRow('Approval: unique AV outcomes', 'csp', unique, 'winners of their own critical strategy profile', toCsp, true),
+        winRow('Approval: stable outcomes', 'csp', stable, 'Nash-stable at their CSP', toCsp, true),
+        winRow('Leader rule: fixed-point leaders', 'leader', fixedLeaders,
+          `${r.dyn.fixed.length} self-consistent ${plural(r.dyn.fixed.length, 'poll')}`, toPoll, true))),
+    h('p', { class: 'small muted' }, 'Click a candidate to jump to it.'),
     showNames ? h('details', { class: 'legend' }, h('summary', {}, 'Candidate names'),
       h('ul', { class: 'cand-list' }, profile.cands.map((c) => h('li', {}, h('code', {}, c.id), ' ', c.name)))) : null);
 }
@@ -63,7 +98,9 @@ export function pairwiseCard(profile, r) {
   const N = names(profile);
   const P = r.P;
   const n = profile.n;
-  return card('pairwise', 'Pairwise matrix', 'Row candidate vs. column candidate: number of voters preferring the row candidate.',
+  const T = profile.total;
+  return card('pairwise', 'Pairwise matrix',
+    `Row candidate vs. column candidate: voters preferring the row candidate, and their share of all ${fmt(T)} voters.`,
     h('div', { class: 'scroll' },
       h('table', { class: 'tbl matrix' },
         h('thead', {}, h('tr', {}, h('th', {}, ''), [...Array(n).keys()].map((j) => h('th', { title: profile.cands[j].name }, N.id(j))))),
@@ -72,7 +109,10 @@ export function pairwiseCard(profile, r) {
           [...Array(n).keys()].map((j) => {
             if (i === j) return h('td', { class: 'diag' }, '');
             const cls = P[i][j] > P[j][i] ? 'win' : P[i][j] < P[j][i] ? 'loss' : 'draw';
-            return h('td', { class: `num ${cls}`, title: `${N.id(i)} vs ${N.id(j)}: ${P[i][j]}–${P[j][i]} (margin ${P[i][j] - P[j][i]})` }, fmt(P[i][j]));
+            return h('td', {
+              class: `num ${cls}`,
+              title: `${N.id(i)} vs ${N.id(j)}: ${fmt(P[i][j])}–${fmt(P[j][i])} (${pct(P[i][j], T)}–${pct(P[j][i], T)}), margin ${fmt(P[i][j] - P[j][i])}`,
+            }, fmt(P[i][j]), pctTag(P[i][j], T, true));
           })))))),
     h('p', { class: 'small' },
       'Condorcet winner: ', r.cw !== null ? N.chip(r.cw, 'win') : h('span', { class: 'muted' }, 'none'),
@@ -88,7 +128,7 @@ export function condorcetCard(profile, r) {
   const rows = [];
   let pos = 1;
   for (const tier of m.ranking) {
-    rows.push(h('tr', {}, h('td', { class: 'num' }, tier.length > 1 ? `${pos}=` : pos), h('td', {}, N.chips(tier, pos === 1 ? 'win' : '')),
+    rows.push(h('tr', { 'data-cand': tier.join(' ') }, h('td', { class: 'num' }, tier.length > 1 ? `${pos}=` : pos), h('td', {}, N.chips(tier, pos === 1 ? 'win' : '')),
       m.scores ? h('td', { class: 'num' }, fmt(m.scores[tier[0]])) : null));
     pos += tier.length;
   }
@@ -111,6 +151,7 @@ export function condorcetCard(profile, r) {
 // ---------- IRV ----------
 export function irvCard(profile, r) {
   const N = names(profile);
+  const T = profile.total;
   const { rounds, winners, tieBreakUsed } = r.irv;
   const order = [...Array(profile.n).keys()].sort((a, b) => {
     const ea = rounds.findIndex((x) => x.eliminated === a), eb = rounds.findIndex((x) => x.eliminated === b);
@@ -118,53 +159,80 @@ export function irvCard(profile, r) {
   });
   return card('irv', 'Instant-runoff voting', 'Lowest candidate is eliminated each round; ballots transfer to their next listed preference.',
     h('div', { class: 'scroll' },
-      h('table', { class: 'tbl' },
+      h('table', { class: 'tbl irv' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Candidate'), rounds.map((_, k) => h('th', { class: 'num' }, `Round ${k + 1}`)))),
         h('tbody', {},
-          order.map((i) => h('tr', {}, h('th', {}, N.chip(i, winners.includes(i) ? 'win' : '')),
+          order.map((i) => h('tr', { 'data-cand': i }, h('th', {}, N.chip(i, winners.includes(i) ? 'win' : '')),
             rounds.map((rd) => {
               if (!rd.continuing.includes(i)) return h('td', { class: 'num muted' }, '');
               const elim = rd.eliminated === i;
               const active = rd.continuing.reduce((s, c) => s + rd.tallies[c], 0);
-              return h('td', { class: `num ${elim ? 'elim' : ''}`, title: pct(rd.tallies[i], active) + ' of continuing votes' }, fmt(rd.tallies[i]), elim ? ' ✕' : '');
+              return h('td', { class: `num ${elim ? 'elim' : ''}`, title: `${pct(rd.tallies[i], active)} of continuing votes` },
+                fmt(rd.tallies[i]), elim ? ' ✕' : '', pctTag(rd.tallies[i], T, true));
             }))),
-          h('tr', { class: 'muted' }, h('th', {}, 'Exhausted'), rounds.map((rd) => h('td', { class: 'num' }, fmt(rd.exhausted))))))),
+          h('tr', { class: 'muted' }, h('th', {}, 'Exhausted'),
+            rounds.map((rd) => h('td', { class: 'num' }, fmt(rd.exhausted), pctTag(rd.exhausted, T, true))))))),
+    h('p', { class: 'small muted' }, `Percentages are of all ${fmt(T)} voters, so exhausted ballots stay in the denominator. `,
+      'Hover a cell for its share of continuing votes, which is what decides a majority.'),
     tieBreakUsed ? h('p', { class: 'note' }, 'An elimination tie occurred; it was broken by earlier-round tallies, then by candidate file order.') : null,
     DOC('irv'));
 }
 
 // ---------- Plurality & Borda ----------
-function barTable(profile, vals, winners, max, fmtV = fmt, denom = null) {
+// extra(i) supplies the cell between the value and the bar (a share, an average, …).
+function barTable(profile, vals, winners, extra = null) {
   const N = names(profile);
+  const max = Math.max(...vals);
   const order = [...Array(profile.n).keys()].sort((a, b) => vals[b] - vals[a] || a - b);
-  return h('table', { class: 'tbl bars' }, h('tbody', {}, order.map((i) => h('tr', {},
+  return h('table', { class: 'tbl bars' }, h('tbody', {}, order.map((i) => h('tr', { 'data-cand': i },
     h('th', {}, N.chip(i, winners.includes(i) ? 'win' : '')),
-    h('td', { class: 'num' }, fmtV(vals[i])),
-    denom ? h('td', { class: 'num muted' }, pct(vals[i], denom)) : null,
+    h('td', { class: 'num' }, fmt(vals[i])),
+    extra ? h('td', { class: 'num muted' }, extra(i)) : null,
     h('td', { class: 'barcell' }, bar(vals[i], max, winners.includes(i) ? 'win' : ''))))));
 }
 
 export function pluralityCard(profile, r) {
   const { tallies, winners, blank } = r.plur;
-  return card('plurality', 'Plurality', 'First preferences only (a tie for first splits the vote equally).',
-    barTable(profile, tallies, winners, Math.max(...tallies), fmt, profile.total - blank),
-    blank ? h('p', { class: 'small muted' }, `${fmt(blank)} blank ballots.`) : null, DOC('plurality'));
+  const T = profile.total;
+  return card('plurality', 'Plurality', 'First preferences only (a tie for first splits the vote equally). Shares are of all voters.',
+    barTable(profile, tallies, winners, (i) => pct(tallies[i], T)),
+    blank ? h('p', { class: 'small muted' }, `${fmt(blank)} blank ${plural(blank, 'ballot')} (${pct(blank, T)}).`) : null, DOC('plurality'));
 }
 
 export function bordaCard(profile, r) {
   const { scores, winners, max } = r.borda;
+  const T = profile.total;
   return card('borda', 'Borda count', `n−1 = ${max} points for a first preference down to 0; ties share points, unranked candidates get 0.`,
-    barTable(profile, scores, winners, Math.max(...scores)),
-    h('p', { class: 'small muted' }, `Maximum possible: ${fmt(max * profile.total)}.`), DOC('borda'));
+    barTable(profile, scores, winners, (i) => `${fmt(scores[i] / T)} pts/voter`),
+    h('p', { class: 'small muted' }, `Maximum possible: ${fmt(max * T)} (${max} pts/voter).`), DOC('borda'));
 }
 
 // ---------- Approval: shared ----------
-// One row per voter type: how many voters, their preference, and the approval ballot they cast.
+// One row per voter type, largest first: how many voters, their preference, and the approval ballot they cast.
 function ballotTable(profile, N, ballots) {
+  const ks = profile.types.map((_, k) => k).sort((a, b) => profile.types[b].count - profile.types[a].count || a - b);
   return h('table', { class: 'tbl compact' },
-    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
-    h('tbody', {}, profile.types.map((t, k) => h('tr', {},
-      h('td', { class: 'num' }, fmt(t.count)), h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(ballots[k])))))));
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
+    h('tbody', {}, ks.map((k) => {
+      const t = profile.types[k];
+      return h('tr', {},
+        h('td', { class: 'num' }, fmt(t.count)), h('td', { class: 'num muted' }, pct(t.count, profile.total)),
+        h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(ballots[k]))));
+    })));
+}
+
+// The distinct approval ballots actually cast, with how many voters cast each.
+function groupedBallots(profile, N, ballots) {
+  const groups = new Map();
+  profile.types.forEach((t, k) => {
+    const key = N.setStr(ballots[k]);
+    groups.set(key, (groups.get(key) ?? 0) + t.count);
+  });
+  const rows = [...groups].sort((a, b) => b[1] - a[1]);
+  return h('table', { class: 'tbl compact narrow' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Ballot'), h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'))),
+    h('tbody', {}, rows.map(([key, c]) => h('tr', {},
+      h('td', {}, h('code', {}, key)), h('td', { class: 'num' }, fmt(c)), h('td', { class: 'num muted' }, pct(c, profile.total))))));
 }
 
 // ---------- Approval: CSP ----------
@@ -179,40 +247,173 @@ const STAB = {
   unstable: ['Unstable', 'loss'],
 };
 
-export function cspCard(profile, r) {
+const groupDesc = (profile, t) => [fmt(t.count), ` ${plural(t.count, 'voter')} (${pct(t.count, profile.total)}) with `, h('code', {}, typeLabel(profile, t))];
+
+function unstableWhy(profile, N, row) {
+  const d = row.deviation;
+  const t = profile.types[d.type];
+  return h('div', { class: 'detail-sec' },
+    h('h3', {}, 'Why it is unstable'),
+    h('p', { class: 'small' }, 'The ', groupDesc(profile, t), ' can switch from ', h('code', {}, N.setStr(row.ballots[d.type])),
+      ' to ', h('code', {}, N.setStr(d.ballot)), ', electing ', N.chips(d.winners), d.winners.length > 1 ? ' (tie)' : '',
+      ', which they prefer to ', N.chip(row.x), '.'),
+    tallyCompare(profile, N, row.tallies, row.winners, d.tallies, d.winners));
+}
+
+const VERDICT_ORDER = { backfire: 0, short: 1, content: 2 };
+
+function stableWhy(profile, r, N, row) {
+  const { types, total: T } = profile;
+  const x = row.x;
+  const P = r.P;
+  const out = [h('h3', {}, row.stability === 'strong' ? 'Why it is strongly stable' : 'Why it is stable')];
+
+  out.push(row.closest
+    ? h('p', { class: 'small' }, h('strong', {}, 'Closest threat: '), 'the ', groupDesc(profile, types[row.closest.type]),
+      '. Their best move, approving ', h('code', {}, N.setStr(row.closest.ballot)), ', still leaves ', N.chip(x), ' ahead of ',
+      N.chip(row.closest.target), ' by ', fmt(row.closest.shortfall), ` ${plural(row.closest.shortfall, 'vote')} (${pct(row.closest.shortfall, T)} of voters).`)
+    : h('p', { class: 'small' }, h('strong', {}, 'No group comes close: '),
+      'each one either already has ', N.chip(x), ' among its favourites or can only change the result to something it likes no better.'));
+
+  const why = [...row.why].sort((a, b) => VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict]
+    || (a.shortfall ?? 0) - (b.shortfall ?? 0) || types[b.type].count - types[a.type].count);
+  out.push(h('div', { class: 'scroll-y' }, h('table', { class: 'tbl compact' },
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'),
+      h('th', {}, 'Verdict'), h('th', {}, 'Best try'))),
+    h('tbody', {}, why.map((w) => {
+      const t = types[w.type];
+      let badge, best;
+      if (w.verdict === 'content') {
+        badge = h('span', { class: 'badge win' }, 'Content');
+        best = h('span', { class: 'muted' }, t.allIndifferent ? 'indifferent between all candidates (abstains)' : [N.id(x), ' is one of their favourites']);
+      } else if (w.verdict === 'short') {
+        badge = h('span', { class: 'badge tie' }, `Short by ${fmt(w.shortfall)}`);
+        const current = w.ballot === row.ballots[w.type];
+        best = [h('code', {}, N.setStr(w.ballot)), current ? h('span', { class: 'muted' }, ' (keep current)') : null,
+          ' → ', N.id(x), ' ', fmt(w.tallies[x]), ' vs ', N.id(w.target), ' ', fmt(w.tallies[w.target])];
+      } else {
+        badge = h('span', { class: 'badge loss' }, 'Backfires');
+        best = [h('code', {}, N.setStr(w.ballot)), ' → elects ', N.chips(w.winners), w.winners.length > 1 ? ' (tie)' : '', h('span', { class: 'muted' }, ', no better for them')];
+      }
+      return h('tr', {}, h('td', { class: 'num' }, fmt(t.count)), h('td', { class: 'num muted' }, pct(t.count, T)),
+        h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, badge), h('td', {}, best));
+    })))));
+  out.push(h('p', { class: 'small muted' }, 'Each row is one group of identical voters trying every other sincere ballot together. ',
+    '“Short by d”: even with their best ballot, the strongest candidate they prefer to ', N.id(x), ' still trails it by d votes (“keep current”: no switch narrows the gap). ',
+    '“Backfires”: they can change the winner, but only to someone they like no more than ', N.id(x), '.'));
+
+  if (row.stability === 'strong') {
+    out.push(h('p', { class: 'small' }, N.chip(x, 'win'), ' beats every rival head-to-head, so for every rival the voters who prefer it to ',
+      N.id(x), ' are outnumbered (Brams–Sanver Prop. 10):'),
+    h('div', { class: 'tallies' }, [...Array(profile.n).keys()].filter((y) => y !== x).map((y) =>
+      h('span', { class: 'tally' }, `vs ${N.id(y)} ${pct(P[x][y], T)}–${pct(P[y][x], T)}`))));
+    if (!profile.strict) {
+      out.push(h('p', { class: 'small muted' }, 'With ties, Prop. 10 is only indicative; taybif’s coalition search found no counterexample.'));
+    }
+  } else {
+    out.push(coalitionWhy(profile, r, N, row));
+  }
+  return h('div', { class: 'detail-sec' }, out);
+}
+
+function coalitionWhy(profile, r, N, row) {
+  const { types, total: T } = profile;
+  const x = row.x;
+  const c = row.coalition;
+  const cwText = r.cw === x
+    ? [N.chip(x), ' is the Condorcet winner, but with ties Brams–Sanver Prop. 10 does not apply directly. ']
+    : r.cw !== null ? [N.chip(x), ' is not the Condorcet winner (', N.chip(r.cw), ' is). '] : ['There is no Condorcet winner. '];
+  if (!c) {
+    return h('div', { class: 'subsec' }, h('h3', {}, 'Coalitions'),
+      h('p', { class: 'small' }, cwText, 'taybif’s coalition search found no group of voter types that could jointly do better. ',
+        h('span', { class: 'muted' }, 'The search is a heuristic, not exhaustive. ',
+          profile.strict ? 'With strict preferences, Prop. 10 says such a coalition exists.' : `With ties, ${N.id(x)} may in fact be strongly stable.`)));
+  }
+  const count = c.members.reduce((s, k) => s + types[k].count, 0);
+  const members = [...c.members].sort((a, b) => types[b].count - types[a].count || a - b);
+  return h('div', { class: 'subsec' }, h('h3', {}, 'Why it is not strongly stable'),
+    h('p', { class: 'small' }, cwText, 'A coalition across voter groups can do better: the ', fmt(count), ` ${plural(count, 'voter')} (${pct(count, T)}) in `,
+      members.length, ` ${plural(members.length, 'group')} who prefer `, N.chip(c.y), ' to ', N.chip(x), ' switch together:'),
+    h('div', { class: 'scroll-y' }, h('table', { class: 'tbl compact' },
+      h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Switch'))),
+      h('tbody', {}, members.map((k) => h('tr', {},
+        h('td', { class: 'num' }, fmt(types[k].count)), h('td', { class: 'num muted' }, pct(types[k].count, T)),
+        h('td', {}, h('code', {}, typeLabel(profile, types[k]))),
+        h('td', {}, h('code', {}, N.setStr(row.ballots[k])), ' → ', h('code', {}, N.setStr(c.ballots.get(k))))))))),
+    tallyCompare(profile, N, row.tallies, row.winners, c.tallies, c.winners),
+    h('p', { class: 'small' }, 'Result: ', N.chips(c.winners, 'win'), c.winners.length > 1 ? ' (tie)' : '',
+      ', which every member of the coalition prefers to ', N.chip(x), '.', members.length > 1 ? ' No single group could do this alone.' : ''));
+}
+
+function cspDetail(profile, r, N, row) {
+  const parts = [];
+  if (row.status === 'unique') parts.push(row.deviation ? unstableWhy(profile, N, row) : stableWhy(profile, r, N, row));
+  parts.push(h('div', { class: 'detail-sec' },
+    h('h3', {}, `Ballots cast at CSP(${N.id(row.x)})`),
+    groupedBallots(profile, N, row.ballots),
+    h('details', {}, h('summary', {}, `By preference order (${profile.types.length})`),
+      h('div', { class: 'scroll-y' }, ballotTable(profile, N, row.ballots)))));
+  return h('div', { class: 'csp-detail' }, parts);
+}
+
+export function cspCard(profile, r, ui) {
   const N = names(profile);
   const a = r.csp;
   const s = a.settings;
-  const rows = a.rows.map((row) => {
+  ui.cspOpen ??= new Set(); // candidate ids whose detail row is open; kept across re-renders
+  const tbody = h('tbody');
+  const rowCtl = new Map();
+
+  for (const row of a.rows) {
+    const cid = N.id(row.x);
     const [st, stc] = STATUS[row.status];
     const stab = row.stability ? STAB[row.stability] : null;
-    const tallyStr = [...Array(profile.n).keys()].sort((p, q) => row.tallies[q] - row.tallies[p] || p - q)
-      .map((i) => h('span', { class: `tally ${row.winners.includes(i) ? 'top' : ''}` }, `${N.id(i)} ${fmt(row.tallies[i])}`));
-    const detail = h('details', {}, h('summary', {}, 'Ballots'),
-      ballotTable(profile, N, row.ballots),
-      row.deviation ? h('p', { class: 'small' }, 'Profitable deviation: the ', fmt(profile.types[row.deviation.type].count), ' voter(s) with ',
-        h('code', {}, typeLabel(profile, profile.types[row.deviation.type])), ' switch to ', h('code', {}, N.setStr(row.deviation.ballot)),
-        ', electing ', N.chips(row.deviation.winners), '.') : null);
-    return h('tr', {},
+    let detailTr = null;
+    const btn = h('button', { class: 'linkbtn', type: 'button', 'aria-expanded': 'false' }, 'Details ▸');
+    const tr = h('tr', { 'data-cand': row.x },
       h('th', {}, N.chip(row.x, row.status === 'unique' ? 'win' : '')),
       h('td', {}, h('span', { class: `badge ${stc}` }, st),
         row.status === 'none' ? h('span', { class: 'small muted' }, ' beaten by ', N.list(row.beatenBy)) : null,
         row.status === 'tied' ? h('span', { class: 'small muted' }, ' with ', N.list(row.winners.filter((w) => w !== row.x))) : null),
       h('td', {}, stab ? h('span', { class: `badge ${stab[1]}` }, stab[0], row.stability === 'strong' && !a.strictPrefs ? '*' : '') : h('span', { class: 'muted' }, '—')),
-      h('td', { class: 'tallies' }, tallyStr),
-      h('td', {}, detail));
-  });
+      h('td', { class: 'tallies' }, tallySpans(profile, N, row.tallies, row.winners)),
+      h('td', { class: 'num' }, btn));
+    const setOpen = (open) => {
+      if (open && !detailTr) {
+        detailTr = h('tr', { class: 'detail-row' }, h('td', { colspan: 5 }, cspDetail(profile, r, N, row)));
+        tr.after(detailTr);
+      } else if (!open && detailTr) {
+        detailTr.remove();
+        detailTr = null;
+      }
+      if (open) ui.cspOpen.add(cid); else ui.cspOpen.delete(cid);
+      btn.textContent = open ? 'Details ▾' : 'Details ▸';
+      btn.setAttribute('aria-expanded', String(open));
+      tr.classList.toggle('open', open);
+    };
+    btn.addEventListener('click', () => setOpen(!detailTr));
+    tbody.append(tr);
+    rowCtl.set(row.x, { tr, setOpen });
+    if (ui.cspOpen.has(cid)) setOpen(true);
+  }
+  ui.openCsp = (x) => {
+    const c = rowCtl.get(x);
+    if (!c) return null;
+    c.setOpen(true);
+    return c.tr;
+  };
 
   return card('csp', 'Approval voting: critical strategy profiles',
     'CSP(X): voters who rank X last approve only their top choice; everyone else approves X and the candidates they prefer to X. X can win under sincere approval voting exactly when it wins at CSP(X).',
     h('div', { class: 'scroll' },
       h('table', { class: 'tbl csp' },
         h('thead', {}, h('tr', {}, h('th', {}, 'X'), h('th', {}, 'Outcome at CSP(X)'), h('th', {}, 'Stability'), h('th', {}, 'Approval tally at CSP(X)'), h('th', {}, ''))),
-        h('tbody', {}, rows))),
+        tbody)),
     h('p', { class: 'small muted' },
       `Settings: ${s.sincerity === 'brams' ? 'Brams–Fishburn sincerity' : 'strict sincerity'}, admissibility ${s.admissible ? 'enforced' : 'not enforced'}. `,
-      'Stable: no group of identical voters can switch to another sincere ballot and get an outcome they prefer. Strongly stable: no coalition can (Brams–Sanver Prop. 10: the unique Condorcet winner).'),
-    !a.strictPrefs ? h('p', { class: 'note' }, '* Some ballots contain ties or unranked candidates. The strong-stability label uses Brams–Sanver Prop. 10, which is proved for strict preferences, so treat it as indicative. Nash stability is still checked exhaustively.') : null,
+      'Stable: no group of identical voters can switch to another sincere ballot and get an outcome they prefer. Strongly stable: no coalition can (Brams–Sanver Prop. 10: the unique Condorcet winner). ',
+      'Open Details for the reasons and the ballots.'),
+    !a.strictPrefs ? h('p', { class: 'note' }, '* Some ballots contain ties or unranked candidates. Brams–Sanver Prop. 10 is proved for strict preferences, so here a Condorcet winner is labelled strongly stable only if taybif’s coalition search finds no counterexample. The search is not exhaustive, so treat the label as indicative. Nash stability is still checked exhaustively.') : null,
     a.truncated ? h('p', { class: 'note' }, 'Some tied groups were too large to enumerate every subset; only whole-tier and single-candidate deviations were checked for them.') : null,
     DOC('csp'));
 }
@@ -229,27 +430,25 @@ export function leaderCard(profile, r, ui) {
   if (ui.selectedPoll && !d.byKey.has(ui.selectedPoll)) ui.selectedPoll = null;
   const detail = h('div', { class: 'poll-detail-wrap' });
   let graph = null;
-  const select = (key) => {
-    ui.selectedPoll = key === ui.selectedPoll ? null : key;
+  const select = (key, force = false) => {
+    ui.selectedPoll = !force && key === ui.selectedPoll ? null : key;
     graph?.select(ui.selectedPoll);
     showDetail();
   };
+  ui.selectPoll = (key) => select(key, true);
   const showDetail = () => {
     const n = ui.selectedPoll && d.byKey.get(ui.selectedPoll);
     if (!n) { detail.replaceChildren(); return; }
-    const top = Math.max(...n.tallies);
     const fixed = n.next.includes(n.key);
     detail.replaceChildren(h('div', { class: 'poll-detail' },
       h('h3', {}, 'Poll ', h('span', { class: `badge ${fixed ? 'win' : ''}` }, pollStr(n.key)),
         fixed ? h('span', { class: 'small muted' }, 'fixed point') : null,
         h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: () => select(n.key) }, '×')),
-      h('p', { class: 'small' }, 'Approval tally: ',
-        [...Array(profile.n).keys()].sort((p, q) => n.tallies[q] - n.tallies[p] || p - q)
-          .map((i) => h('span', { class: `tally ${n.tallies[i] === top ? 'top' : ''}` }, `${N.id(i)} ${fmt(n.tallies[i])}`))),
+      h('p', { class: 'small' }, 'Approval tally: ', tallySpans(profile, N, n.tallies)),
       h('p', { class: 'small' }, n.next.length > 1 ? 'Next polls (tie): ' : 'Next poll: ',
         n.next.map((k, j) => [j ? ' ' : null,
           h('button', { class: 'linkbtn', type: 'button', title: 'Show this poll', onclick: () => select(k) }, pollStr(k))])),
-      h('div', { class: 'scroll' }, ballotTable(profile, N, n.ballots))));
+      h('div', { class: 'scroll scroll-y' }, ballotTable(profile, N, n.ballots))));
   };
   const graphWrap = h('div', { class: 'graph-wrap' });
   const draw = (hs) => {
@@ -271,8 +470,7 @@ export function leaderCard(profile, r, ui) {
       h('thead', {}, h('tr', {}, h('th', {}, 'Leader'), h('th', {}, 'Challenger'), h('th', {}, 'Approval tally'), h('th', {}, 'Next poll(s)'))),
       h('tbody', {}, d.nodes.map((n) => h('tr', { class: n.next.includes(n.key) ? 'fixedrow' : '' },
         h('td', {}, N.chip(n.L)), h('td', {}, N.chip(n.C)),
-        h('td', { class: 'tallies' }, [...Array(profile.n).keys()].sort((p, q) => n.tallies[q] - n.tallies[p] || p - q)
-          .map((i) => h('span', { class: 'tally' }, `${N.id(i)} ${fmt(n.tallies[i])}`))),
+        h('td', { class: 'tallies' }, tallySpans(profile, N, n.tallies, [])),
         h('td', {}, n.next.map(pollStr).join(' / '), n.next.includes(n.key) ? h('span', { class: 'badge win' }, 'fixed') : null)))))));
 
   return card('leader', 'Approval voting: leader-rule poll dynamics',

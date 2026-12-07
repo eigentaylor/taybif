@@ -59,14 +59,14 @@ function run() {
   }
   const scrollY = window.scrollY;
   results.replaceChildren(
-    R.summaryCard(profile, r),
+    R.summaryCard(profile, r, ui),
     R.ballotsCard(profile),
     R.pairwiseCard(profile, r),
     R.condorcetCard(profile, r),
     R.irvCard(profile, r),
     R.pluralityCard(profile, r),
     R.bordaCard(profile, r),
-    R.cspCard(profile, r),
+    R.cspCard(profile, r, ui),
     R.leaderCard(profile, r, ui),
   );
   window.scrollTo({ top: scrollY });

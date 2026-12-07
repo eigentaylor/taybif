@@ -50,3 +50,18 @@ export function bar(value, max, cls = '') {
   const w = max > 0 ? Math.max(0, (100 * value) / max) : 0;
   return h('div', { class: `bar ${cls}` }, h('div', { class: 'bar-fill', style: `width:${w}%` }));
 }
+
+// A muted percentage, inline or stacked under a number.
+export function pctTag(x, total, block = false) {
+  return h('span', { class: `pct${block ? ' block' : ''}` }, pct(x, total));
+}
+
+// Scroll an element into view and briefly highlight it. Never touches location.hash (it holds share links).
+export function jumpTo(el, block = 'center') {
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block });
+  el.classList.remove('flash');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1800);
+}
