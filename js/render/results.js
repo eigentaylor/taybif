@@ -213,26 +213,10 @@ export function bordaCard(profile, r) {
 }
 
 // ---------- Approval: shared ----------
-// One row per voter type, largest first: how many voters, their preference, and the approval ballot they cast.
-function ballotTable(profile, N, ballots) {
-  const ks = profile.types.map((_, k) => k).sort((a, b) => profile.types[b].count - profile.types[a].count || a - b);
-  return h('table', { class: 'tbl compact' },
-    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
-    h('tbody', {}, ks.map((k) => {
-      const t = profile.types[k];
-      return h('tr', {},
-        h('td', { class: 'num' }, fmt(t.count)), h('td', { class: 'num muted' }, pct(t.count, profile.total)),
-        h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(ballots[k]))));
-    })));
-}
-
-// Detail panel for one poll of a dynamics graph. update(node) restyles it in place, so CSS transitions animate
-// the change from the previous poll: approval bars (scaled to all voters, so they are comparable between polls)
-// and each voter type's preference order with the approved candidates lit up.
-function pollPanel(profile, N, { back, close }) {
-  const title = h('span', { class: 'poll-title' });
-  const backBtn = h('button', { class: 'linkbtn', type: 'button', onclick: back }, '‹ Previous poll');
-  const next = h('span', {});
+// Approval tally bars plus each voter type's preference order with the approved candidates lit up.
+// update() restyles everything in place, so CSS transitions animate the change from one set of ballots to the next.
+// Bars are scaled to all voters, so they are comparable between updates.
+function approvalViz(profile, N) {
   const bars = profile.cands.map((_, i) => {
     const chip = N.chip(i);
     const fill = h('div', { class: 'bar-fill' });
@@ -247,7 +231,7 @@ function pollPanel(profile, N, { back, close }) {
     const seps = [];
     const parts = [];
     let prev = null;
-    t.tiers.forEach((tier, r) => tier.forEach((i, j) => {
+    t.tiers.forEach((tier) => tier.forEach((i, j) => {
       if (prev !== null) {
         const el = h('span', { class: 'sep' }, j ? ' = ' : ' > ');
         seps.push({ el, a: prev, b: i });
@@ -264,37 +248,51 @@ function pollPanel(profile, N, { back, close }) {
       h('td', {}, h('code', { class: 'pref' }, parts)), h('td', {}, approves));
     return { k, cand, seps, approves, tr };
   });
+  const barsEl = h('div', { class: 'poll-bars small' }, bars.map((b) => b.row));
+  const tableEl = h('div', { class: 'scroll scroll-y' }, h('table', { class: 'tbl compact' },
+    h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
+    h('tbody', {}, rows.map((r) => r.tr))));
 
-  const el = h('div', { class: 'poll-detail' },
-    h('h3', {}, 'Poll ', title,
-      h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: close }, '×')),
-    h('p', { class: 'small poll-nav' }, backBtn, next),
-    h('div', { class: 'poll-bars small' }, bars.map((b) => b.row)),
-    h('p', { class: 'small muted' }, 'Approvals as a share of all voters. ',
-      h('span', { class: 'chip front' }, 'X'), ' this poll’s frontrunners, ', h('span', { class: 'chip win' }, 'X'), ' the next poll’s.'),
-    h('div', { class: 'scroll scroll-y' }, h('table', { class: 'tbl compact' },
-      h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
-      h('tbody', {}, rows.map((r) => r.tr)))));
-
-  const update = (n) => {
-    const nextFront = new Set(n.next.flatMap((k) => k.split('|').map(Number)));
-    const max = Math.max(...n.tallies);
+  // win: candidates drawn green; front: candidates outlined.
+  const update = (tallies, ballots, { win = new Set(), front = new Set() } = {}) => {
+    const max = Math.max(...tallies);
     for (const b of bars) {
-      const v = n.tallies[b.i];
-      const cls = nextFront.has(b.i) ? 'win' : '';
-      b.chip.className = `chip ${cls} ${b.i === n.L || b.i === n.C ? 'front' : ''}`;
+      const v = tallies[b.i];
+      const cls = win.has(b.i) ? 'win' : '';
+      b.chip.className = `chip ${cls} ${front.has(b.i) ? 'front' : ''}`;
       b.bar.className = `bar ${cls}`;
       b.fill.style.width = `${profile.total > 0 ? (100 * v) / profile.total : 0}%`;
       b.num.className = `num ${v === max && v > 0 ? 'top' : ''}`;
       setChildren(b.num, `${fmt(v)} `, pctTag(v, profile.total));
     }
     for (const r of rows) {
-      const ballot = n.ballots[r.k];
+      const ballot = ballots[r.k];
       for (const [i, e] of r.cand) e.classList.toggle('on', ballot.has(i));
-      for (const s of r.seps) s.el.classList.toggle('on', ballot.has(s.a) && ballot.has(s.b));
+      for (const sp of r.seps) sp.el.classList.toggle('on', ballot.has(sp.a) && ballot.has(sp.b));
       r.approves.textContent = N.setStr(ballot);
     }
   };
+  return { barsEl, tableEl, update };
+}
+
+// Detail panel for one poll of a dynamics graph, updated in place as you move between polls.
+function pollPanel(profile, N, { back, close }) {
+  const title = h('span', { class: 'poll-title' });
+  const backBtn = h('button', { class: 'linkbtn', type: 'button', onclick: back }, '‹ Previous poll');
+  const next = h('span', {});
+  const viz = approvalViz(profile, N);
+  const el = h('div', { class: 'poll-detail' },
+    h('h3', {}, 'Poll ', title,
+      h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: close }, '×')),
+    h('p', { class: 'small poll-nav' }, backBtn, next),
+    viz.barsEl,
+    h('p', { class: 'small muted' }, 'Approvals as a share of all voters. ',
+      h('span', { class: 'chip front' }, 'X'), ' this poll’s frontrunners, ', h('span', { class: 'chip win' }, 'X'), ' the next poll’s.'),
+    viz.tableEl);
+  const update = (n) => viz.update(n.tallies, n.ballots, {
+    win: new Set(n.next.flatMap((k) => k.split('|').map(Number))),
+    front: new Set([n.L, n.C]),
+  });
   return { el, title, backBtn, next, update };
 }
 
@@ -422,62 +420,83 @@ function coalitionWhy(profile, r, N, row) {
       ', which every member of the coalition prefers to ', N.chip(x), '.', members.length > 1 ? ' No single group could do this alone.' : ''));
 }
 
-function cspDetail(profile, r, N, row) {
-  const parts = [];
-  if (row.status === 'unique') parts.push(row.deviation ? unstableWhy(profile, N, row) : stableWhy(profile, r, N, row));
-  parts.push(h('div', { class: 'detail-sec' },
-    h('h3', {}, `Ballots cast at CSP(${N.id(row.x)})`),
-    groupedBallots(profile, N, row.ballots),
-    h('details', {}, h('summary', {}, `By preference order (${profile.types.length})`),
-      h('div', { class: 'scroll-y' }, ballotTable(profile, N, row.ballots)))));
-  return h('div', { class: 'csp-detail' }, parts);
+// Stability explanation for one CSP row (only unique AV outcomes have a stability).
+function cspAnalysis(profile, r, N, row) {
+  if (row.status === 'unique') return row.deviation ? unstableWhy(profile, N, row) : stableWhy(profile, r, N, row);
+  return h('div', { class: 'detail-sec' }, h('h3', {}, 'Stability'),
+    h('p', { class: 'small muted' }, N.chip(row.x), row.status === 'tied'
+      ? [' only ties for first at its CSP, with ', N.list(row.winners.filter((w) => w !== row.x)), ', so it cannot win outright and stability is not assessed.']
+      : [' loses even at its own CSP (beaten by ', N.list(row.beatenBy), '), so it is never an AV outcome and stability does not apply.']));
 }
 
 export function cspCard(profile, r, ui) {
   const N = names(profile);
   const a = r.csp;
   const s = a.settings;
-  ui.cspOpen ??= new Set(); // candidate ids whose detail row is open; kept across re-renders
-  const tbody = h('tbody');
-  const rowCtl = new Map();
+  const byX = new Map(a.rows.map((row) => [row.x, row]));
+  // The selected candidate is kept across re-renders by id; default to the first unique AV outcome.
+  const idx = new Map(profile.cands.map((c, i) => [c.id, i]));
+  let sel = idx.get(ui.cspSel);
+  if (!byX.has(sel)) sel = (a.rows.find((row) => row.status === 'unique') ?? a.rows[0])?.x;
 
+  const tbody = h('tbody');
+  const trs = new Map();
   for (const row of a.rows) {
-    const cid = N.id(row.x);
     const [st, stc] = STATUS[row.status];
     const stab = row.stability ? STAB[row.stability] : null;
-    let detailTr = null;
-    const btn = h('button', { class: 'linkbtn', type: 'button', 'aria-expanded': 'false' }, 'Details ▸');
-    const tr = h('tr', { 'data-cand': row.x },
+    const tr = h('tr', { 'data-cand': row.x, class: 'pick', title: `Show CSP(${N.id(row.x)})`, onclick: () => select(row.x) },
       h('th', {}, N.chip(row.x, row.status === 'unique' ? 'win' : '')),
       h('td', {}, h('span', { class: `badge ${stc}` }, st),
         row.status === 'none' ? h('span', { class: 'small muted' }, ' beaten by ', N.list(row.beatenBy)) : null,
         row.status === 'tied' ? h('span', { class: 'small muted' }, ' with ', N.list(row.winners.filter((w) => w !== row.x))) : null),
       h('td', {}, stab ? h('span', { class: `badge ${stab[1]}` }, stab[0], row.stability === 'strong' && !a.strictPrefs ? '*' : '') : h('span', { class: 'muted' }, '—')),
       h('td', { class: 'tallies' }, tallySpans(profile, N, row.tallies, row.winners)),
-      h('td', { class: 'num' }, btn));
-    const setOpen = (open) => {
-      if (open && !detailTr) {
-        detailTr = h('tr', { class: 'detail-row' }, h('td', { colspan: 5 }, cspDetail(profile, r, N, row)));
-        tr.after(detailTr);
-      } else if (!open && detailTr) {
-        detailTr.remove();
-        detailTr = null;
-      }
-      if (open) ui.cspOpen.add(cid); else ui.cspOpen.delete(cid);
-      btn.textContent = open ? 'Details ▾' : 'Details ▸';
-      btn.setAttribute('aria-expanded', String(open));
-      tr.classList.toggle('open', open);
-    };
-    btn.addEventListener('click', () => setOpen(!detailTr));
+      h('td', { class: 'num' }, h('button', { class: 'linkbtn', type: 'button', onclick: (e) => { e.stopPropagation(); select(row.x); } }, 'Show ›')));
     tbody.append(tr);
-    rowCtl.set(row.x, { tr, setOpen });
-    if (ui.cspOpen.has(cid)) setOpen(true);
+    trs.set(row.x, tr);
   }
+
+  // One panel below the table, updated in place so the bars and glows animate from one CSP to the next.
+  const viz = approvalViz(profile, N);
+  const title = h('span', { class: 'poll-title' });
+  const picker = h('span', { class: 'csp-picker' });
+  const analysis = h('div', {});
+  const ballots = h('div', {});
+  const panel = h('div', { class: 'poll-detail csp-panel' },
+    h('h3', {}, title),
+    h('p', { class: 'small poll-nav' }, 'Show CSP of: ', picker),
+    viz.barsEl,
+    h('p', { class: 'small muted' }, 'Approvals as a share of all voters. ',
+      h('span', { class: 'chip front' }, 'X'), ' the candidate X, ', h('span', { class: 'chip win' }, 'X'), ' the winner(s) at CSP(X). ',
+      'Voters who rank X last approve only their top choice; everyone else approves X and everything they prefer to it.'),
+    viz.tableEl,
+    analysis,
+    ballots);
+
+  function select(x) {
+    const row = byX.get(x);
+    if (!row) return;
+    sel = x;
+    ui.cspSel = N.id(x);
+    for (const [y, tr] of trs) tr.classList.toggle('sel', y === x);
+    const [st, stc] = STATUS[row.status];
+    const stab = row.stability ? STAB[row.stability] : null;
+    setChildren(title, `CSP(${N.id(x)})`, h('span', { class: `badge ${stc}` }, st),
+      stab ? h('span', { class: `badge ${stab[1]}` }, stab[0], row.stability === 'strong' && !a.strictPrefs ? '*' : '') : null);
+    setChildren(picker, a.rows.map((rw) => h('button', {
+      type: 'button', class: `chip chipbtn ${rw.status === 'unique' ? 'win' : ''} ${rw.x === x ? 'front' : ''}`,
+      title: `Show CSP(${N.id(rw.x)})`, 'aria-pressed': String(rw.x === x), onclick: () => select(rw.x),
+    }, N.id(rw.x))));
+    viz.update(row.tallies, row.ballots, { win: new Set(row.winners), front: new Set([x]) });
+    setChildren(analysis, cspAnalysis(profile, r, N, row));
+    setChildren(ballots, h('details', {}, h('summary', {}, 'Distinct ballots cast at CSP(', N.id(x), ')'),
+      groupedBallots(profile, N, row.ballots)));
+  }
+  if (sel !== undefined) select(sel);
   ui.openCsp = (x) => {
-    const c = rowCtl.get(x);
-    if (!c) return null;
-    c.setOpen(true);
-    return c.tr;
+    if (!byX.has(x)) return null;
+    select(x);
+    return panel;
   };
 
   return card('csp', 'Approval voting: critical strategy profiles',
@@ -489,7 +508,8 @@ export function cspCard(profile, r, ui) {
     h('p', { class: 'small muted' },
       `Settings: ${s.sincerity === 'brams' ? 'Brams–Fishburn sincerity' : 'strict sincerity'}, admissibility ${s.admissible ? 'enforced' : 'not enforced'}. `,
       'Stable: no group of identical voters can switch to another sincere ballot and get an outcome they prefer. Strongly stable: no coalition can (Brams–Sanver Prop. 10: the unique Condorcet winner). ',
-      'Open Details for the reasons and the ballots.'),
+      'Pick a row to see how everyone votes at that CSP and why it is or is not stable.'),
+    a.rows.length ? panel : null,
     !a.strictPrefs ? h('p', { class: 'note' }, '* Some ballots contain ties or unranked candidates. Brams–Sanver Prop. 10 is proved for strict preferences, so here a Condorcet winner is labelled strongly stable only if taybif’s coalition search finds no counterexample. The search is not exhaustive, so treat the label as indicative. Nash stability is still checked exhaustively.') : null,
     a.truncated ? h('p', { class: 'note' }, 'Some tied groups were too large to enumerate every subset; only whole-tier and single-candidate deviations were checked for them.') : null,
     DOC('csp'));

@@ -116,10 +116,15 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .tbl tr { scroll-margin-top: 5.5rem; }
 .tbl.narrow { width: auto; min-width: 16rem; }
 .tbl tr.open > th, .tbl tr.open > td { border-bottom-color: transparent; background: var(--surface-2); }
-.tbl tr.detail-row > td { background: var(--bg); padding: 0.75rem 0.9rem 0.9rem; border-bottom: 1px solid var(--border); }
-.csp-detail { display: flex; flex-direction: column; gap: 1rem; }
-.csp-detail h3 { margin: 0 0 0.4rem; }
-.csp-detail p { margin: 0.35rem 0; }
+.tbl tr.pick { cursor: pointer; }
+.tbl tr.pick:hover > th, .tbl tr.pick:hover > td { background: var(--surface-2); }
+.tbl tr.sel > th, .tbl tr.sel > td { background: var(--accent-soft); }
+.tbl tr.sel > th:first-child { box-shadow: 3px 0 0 var(--accent) inset; }
+.csp-panel .detail-sec { margin-top: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }
+.csp-panel .detail-sec h3 { margin: 0 0 0.4rem; }
+.csp-panel .detail-sec p { margin: 0.35rem 0; }
+.csp-panel details { margin-top: 0.8rem; }
+.csp-picker { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
 .subsec { margin-top: 1rem; }
 .scroll-y { max-height: 360px; overflow: auto; }
 .tbl td.elim { color: var(--loss); }

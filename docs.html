@@ -225,9 +225,11 @@
         <tr><td><span class="badge loss">Not an AV outcome</span></td><td>Someone beats X even at CSP(X). The candidates who do are listed.</td></tr>
       </tbody>
     </table>
-    <p>Each row's <em>Details</em> button opens a full-width panel beneath it. It shows the explanation of the row's
-      stability (below), the distinct approval ballots cast at CSP(X) with how many voters cast each, and, one level
-      further down, every voter type's ballot. Clicking a candidate in the Summary card opens its panel.</p>
+    <p>Pick a row (or a candidate in the panel, or in the Summary card) to show CSP(X) in the panel beneath the table.
+      It leads with how everyone votes there: the approval tally as bars (share of all voters; X outlined, the winners
+      green) and every voter type's preference order with the candidates it approves lit up. Switching candidates
+      animates from one CSP to the next. Under that come the explanation of X's stability (below) and the distinct
+      approval ballots cast, with how many voters cast each.</p>
 
     <h3>Worked example (Brams &amp; Sanver, Example 1)</h3>
 <pre><code>3:a>b>c>d
@@ -257,7 +259,7 @@
       <code>a</code> to <code>{a, b}</code> to <code>b</code>.</p>
 
     <h3 id="why-stable">Why is it stable?</h3>
-    <p>Stability says that <em>no</em> profitable deviation exists, which is hard to show directly. The Details panel
+    <p>Stability says that <em>no</em> profitable deviation exists, which is hard to show directly. The CSP panel
       shows instead what each voter group can do and why it is not enough. While checking Nash stability, taybif tries
       every sincere ballot for every group and keeps each group's best failed attempt:</p>
     <table class="tbl">
