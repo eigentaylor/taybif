@@ -68,6 +68,7 @@ function run() {
     R.bordaCard(profile, r),
     R.cspCard(profile, r, ui),
     R.leaderCard(profile, r, ui),
+    R.pollAssumptionCard(profile, r, ui),
   );
   window.scrollTo({ top: scrollY });
 }

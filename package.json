@@ -2,7 +2,7 @@
   "name": "taybif",
   "version": "0.1.0",
   "private": true,
-  "description": "Static ABIF election analyzer: Condorcet, IRV, plurality, Borda, approval critical strategy profiles and leader-rule poll dynamics.",
+  "description": "Static ABIF election analyzer: Condorcet, IRV, plurality, Borda, approval critical strategy profiles, leader-rule and poll-assumption poll dynamics.",
   "type": "module",
   "scripts": {
     "start": "node tools/serve.js",

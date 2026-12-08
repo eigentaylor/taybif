@@ -2,15 +2,16 @@
 
 **An in-browser election analyzer for [ABIF](https://electowiki.org/wiki/ABIF) ballot files.**
 
-Paste or open an ABIF file and taybif shows the usual single-winner results next to two approval-voting analyses that are hard to find elsewhere:
+Paste or open an ABIF file and taybif shows the usual single-winner results next to approval-voting analyses that are hard to find elsewhere:
 
 - **Condorcet**: pairwise matrix, Condorcet winner/loser, Smith set, and a full ranking by Ranked Pairs (default), Schulze, Minimax or Copeland
 - **Instant-runoff voting**: round-by-round table with transfers and exhausted ballots
 - **Plurality** and **Borda count**
 - **Approval: critical strategy profiles** (Brams & Sanver 2006): which candidates can win under sincere approval voting, and whether each outcome is unstable, stable (Nash) or strongly stable
 - **Approval: leader-rule poll dynamics** (Laslier 2009): a graph of how polls lead to polls when every voter follows the leader rule, with fixed points, cycles and attractors highlighted
+- **Approval: poll-assumption dynamics**: the same kind of graph when each voter approves whichever of the two frontrunners they prefer, plus everyone ranked above it (a voter with `C > X > L` approves only `C`, where the leader rule would approve `C` and `X`). Polls are unordered pairs of frontrunners.
 
-Ties on ballots (`A=B`) and unranked candidates are fully supported. You choose how indifference is handled in the approval analyses: Brams–Fishburn or strict sincerity, what to do with the leader when a voter is indifferent between leader and challenger, and whether ballots are kept admissible. See **[docs.html](docs.html)** for the details of every method and setting.
+Ties on ballots (`A=B`) and unranked candidates are fully supported. You choose how indifference is handled in the approval analyses: Brams–Fishburn or strict sincerity, what a voter does when indifferent between the two frontrunners (leader rule: approve the leader or not; poll assumption: approve both or neither), and whether ballots are kept admissible. See **[docs.html](docs.html)** for the details of every method and setting.
 
 Everything runs client-side; no ballot data leaves the browser. The **Copy share link** button encodes the ballots and settings into the URL.
 
@@ -49,7 +50,7 @@ doesn't always do that on Windows, and browsers then refuse to load the modules.
 | `js/profile.js` | ballots → weak orders, voter types |
 | `js/methods/` | plurality, IRV, Borda, pairwise and Condorcet methods |
 | `js/approval.js` | sincere / admissible ballot construction, CSP classification, stability |
-| `js/leader.js` | leader-rule poll dynamics (strategy is pluggable) |
+| `js/leader.js` | poll dynamics for the leader rule (ordered polls) and poll assumption (unordered polls) |
 | `js/render/` | DOM and SVG rendering |
 | `js/analyze.js` | runs everything; DOM-free, so usable from Node |
 | `tests/` | `node:test` suite, including the worked examples from Brams & Sanver (2006) |
@@ -60,7 +61,7 @@ Push to GitHub, then **Settings → Pages → Build and deployment → Deploy fr
 
 ## Roadmap
 
-- **Poll-assumption dynamics**: a variant of the leader rule in which each voter approves whichever of the two front-runners they prefer, plus everyone ranked above it (a voter with `C > X > L` approves only `C`, where the leader rule would approve `C` and `X`).
+- **Default starting poll**: mark the plurality poll as the natural starting point of each dynamics graph (tie handling to be decided).
 - STAR / score-based analyses using ABIF ratings.
 
 ## Acknowledgements

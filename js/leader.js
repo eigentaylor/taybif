@@ -1,24 +1,31 @@
 // Poll dynamics for approval voting.
 //
-// A poll announces an ordered pair (leader L, challenger C). Every voter casts the ballot given by a
-// strategy (default: Laslier's leader rule). The resulting approval tally gives the next poll's
-// (1st, 2nd) pair. Ties produce several edges: if two or more candidates share first place, every ordered
-// pair among them is a possible next poll; otherwise the unique leader is paired with each candidate tied
-// for second.
+// A poll announces two frontrunners. Every voter casts the ballot given by a strategy, and the resulting
+// approval tally gives the next poll: its top two candidates.
+//
+// - Leader rule (Laslier 2009): polls are ordered pairs (leader L, challenger C), since the ballot depends
+//   on which of the two leads. Ties produce several edges: if two or more candidates share first place,
+//   every ordered pair among them is a possible next poll; otherwise the unique leader is paired with each
+//   candidate tied for second.
+// - Poll assumption: each voter approves the frontrunner they prefer and everything above it. The ballot
+//   does not depend on which frontrunner leads, so polls are unordered pairs {A, B}; ties branch the same way
+//   (with the ordered pairs collapsed).
 
-import { leaderBallot, tallyTypes } from './approval.js';
+import { leaderBallot, pollAssumptionBallot, tallyTypes } from './approval.js';
 
 export const STRATEGIES = {
-  leader: { name: 'Leader rule (Laslier)', ballot: leaderBallot },
+  leader: { id: 'leader', name: 'Leader rule (Laslier)', ballot: leaderBallot, unordered: false, sep: '›' },
+  poll: { id: 'poll', name: 'Poll assumption', ballot: pollAssumptionBallot, unordered: true, sep: '–' },
 };
 
 const key = (L, C) => `${L}|${C}`;
+const ukey = (a, b) => (a < b ? key(a, b) : key(b, a));
 
 export function pollDynamics(profile, settings, strategy = STRATEGIES.leader) {
   const { n, types } = profile;
   const nodes = [];
   const byKey = new Map();
-  for (let L = 0; L < n; L++) for (let C = 0; C < n; C++) if (L !== C) {
+  for (let L = 0; L < n; L++) for (let C = strategy.unordered ? L + 1 : 0; C < n; C++) if (L !== C) {
     const node = { key: key(L, C), L, C, ballots: null, tallies: null, next: [], incoming: 0 };
     nodes.push(node);
     byKey.set(node.key, node);
@@ -27,7 +34,10 @@ export function pollDynamics(profile, settings, strategy = STRATEGIES.leader) {
   for (const node of nodes) {
     node.ballots = types.map((t) => strategy.ballot(t, node.L, node.C, settings));
     node.tallies = tallyTypes(n, types, node.ballots);
-    node.next = nextPolls(node.tallies);
+    node.next = nextPolls(node.tallies, strategy.unordered);
+    // Display order: the leader-rule pair as polled; an unordered pair with the frontrunner that gets
+    // more approvals first (so a fixed point reads winner, runner-up). Equal tallies keep index order.
+    node.order = strategy.unordered && node.tallies[node.C] > node.tallies[node.L] ? [node.C, node.L] : [node.L, node.C];
   }
   for (const node of nodes) for (const k of node.next) byKey.get(k).incoming++;
 
@@ -41,10 +51,11 @@ export function pollDynamics(profile, settings, strategy = STRATEGIES.leader) {
     return closed && nonTrivial;
   });
   const cycles = sccs.filter((comp) => comp.length > 1);
-  return { nodes, byKey, fixed, cycles, attractors };
+  return { strategy, nodes, byKey, fixed, cycles, attractors };
 }
 
-export function nextPolls(tallies) {
+// Top two of a tally, branching on ties. With unordered, keys are sorted pairs and duplicates are dropped.
+export function nextPolls(tallies, unordered = false) {
   const n = tallies.length;
   const idx = [...Array(n).keys()];
   const max = Math.max(...tallies);
@@ -58,7 +69,7 @@ export function nextPolls(tallies) {
     const m2 = Math.max(...rest.map((i) => tallies[i]));
     for (const s of rest.filter((i) => tallies[i] === m2)) out.push(key(f, s));
   }
-  return out;
+  return unordered ? [...new Set(out.map((k) => ukey(...k.split('|').map(Number))))] : out;
 }
 
 function tarjan(nodes, byKey) {

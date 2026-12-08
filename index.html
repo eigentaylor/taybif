@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>taybif — ABIF election analyzer</title>
-  <meta name="description" content="Paste ABIF ballots and compare Condorcet, IRV, plurality and Borda results, approval-voting critical strategy profiles, and leader-rule poll dynamics.">
+  <meta name="description" content="Paste ABIF ballots and compare Condorcet, IRV, plurality and Borda results, approval-voting critical strategy profiles, and leader-rule and poll-assumption poll dynamics.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171a21'/%3E%3Cpath d='M8 22l5-12 4 8 3-5 4 9' fill='none' stroke='%237aa2f7' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
@@ -57,10 +57,10 @@
             <option value="strict">Strict (everything ⪰ X)</option>
           </select>
         </label>
-        <label>Leader rule, voter indifferent between L and C
+        <label>Voter indifferent between the two frontrunners
           <select id="set-leadertie">
-            <option value="approve">Approve the leader</option>
-            <option value="skip">Don't approve the leader</option>
+            <option value="approve">Approve (leader rule: the leader; poll assumption: both)</option>
+            <option value="skip">Don't approve (leader rule: the leader; poll assumption: either)</option>
           </select>
         </label>
         <label class="check">

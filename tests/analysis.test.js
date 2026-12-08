@@ -4,8 +4,8 @@ import { parseABIF } from '../js/abif.js';
 import { buildProfile } from '../js/profile.js';
 import { plurality, irv, borda } from '../js/methods/simple.js';
 import { pairwise, condorcetWinner, condorcetLoser, rankedPairs, schulze, minimax, copeland } from '../js/methods/condorcet.js';
-import { analyzeCSP, cspBallot, leaderBallot, DEFAULT_SETTINGS } from '../js/approval.js';
-import { pollDynamics, nextPolls } from '../js/leader.js';
+import { analyzeCSP, cspBallot, leaderBallot, pollAssumptionBallot, DEFAULT_SETTINGS } from '../js/approval.js';
+import { pollDynamics, nextPolls, STRATEGIES } from '../js/leader.js';
 import { EXAMPLES } from '../js/examples.js';
 
 const ex = (id) => EXAMPLES.find((e) => e.id === id).abif;
@@ -241,6 +241,66 @@ test('leader rule: L~C both least favourite is never approved when admissible', 
 });
 
 // ---------- poll dynamics ----------
+
+test('poll assumption: approve down to the preferred frontrunner', () => {
+  const S = DEFAULT_SETTINGS;
+  // C > X > L approves only C (the leader rule would add X), whichever frontrunner leads
+  const p = load('=L:[L]\n=C:[C]\n=X:[X]\n1:C>X>L\n');
+  const t = p.profile.types[0];
+  assert.deepEqual(p.ids([...pollAssumptionBallot(t, p.idx('L'), p.idx('C'), S)]), ['C']);
+  assert.deepEqual(p.ids([...pollAssumptionBallot(t, p.idx('C'), p.idx('L'), S)]), ['C']);
+  // X > C > L with frontrunners L, C: X and C
+  const q = load('=L:[L]\n=C:[C]\n=X:[X]\n1:X>C>L\n');
+  assert.deepEqual(q.ids([...pollAssumptionBallot(q.profile.types[0], q.idx('L'), q.idx('C'), S)]), ['C', 'X']);
+});
+
+test('poll assumption: indifference between the frontrunners', () => {
+  const { profile, ids, idx } = load('=A:[A]\n=B:[B]\n=C:[C]\n=D:[D]\n=E:[E]\n1:A>B=C=D>E\n1:A>B=C=D=E\n');
+  const [t1, t2] = profile.types;
+  const S = DEFAULT_SETTINGS;
+  const pa = (t, s) => ids([...pollAssumptionBallot(t, idx('B'), idx('C'), s)]);
+  assert.deepEqual(pa(t1, S), ['A', 'B', 'C']); // approve both
+  assert.deepEqual(pa(t1, { ...S, leaderTie: 'skip' }), ['A']); // approve neither
+  assert.deepEqual(pa(t1, { ...S, sincerity: 'strict' }), ['A', 'B', 'C', 'D']); // whole tier
+  // both frontrunners least favourite: admissibility removes them
+  assert.deepEqual(pa(t2, S), ['A']);
+  assert.deepEqual(pa(t2, { ...S, admissible: false }), ['A', 'B', 'C']);
+});
+
+test('unordered next polls collapse ordered ties', () => {
+  assert.deepEqual(nextPolls([5, 3, 3], true), ['0|1', '0|2']);
+  assert.deepEqual(nextPolls([5, 5, 1], true), ['0|1']);
+  assert.deepEqual(nextPolls([1, 5, 3], true), ['1|2']);
+  assert.deepEqual(nextPolls([4, 4, 4], true), ['0|1', '0|2', '1|2']);
+});
+
+test('poll-assumption dynamics: unordered pairs, Tennessee fixed points', () => {
+  const { profile, idx } = load(ex('tennessee'));
+  const d = pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.poll);
+  assert.equal(d.nodes.length, (profile.n * (profile.n - 1)) / 2);
+  const k = (a, b) => [idx(a), idx(b)].sort((x, y) => x - y).join('|');
+  // Memphis (42%) keeps second place against any rival: every pair with Memphis is self-consistent
+  assert.deepEqual(d.fixed.map((n) => n.key).sort(), [k('Memph', 'Nash'), k('Memph', 'Chat'), k('Memph', 'Knox')].sort());
+});
+
+test('poll-assumption labels put the frontrunner with more approvals first', () => {
+  const { profile, idx } = load(ex('ak2022special'));
+  const d = pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.poll);
+  const node = d.nodes.find((n) => [n.L, n.C].sort().join() === [idx('Peltola'), idx('Begich')].sort().join());
+  assert.ok(d.fixed.includes(node));
+  assert.deepEqual(node.order, [idx('Begich'), idx('Peltola')]);
+  // the leader rule keeps the polled order
+  const dl = pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.leader);
+  for (const n of dl.nodes) assert.deepEqual(n.order, [n.L, n.C]);
+});
+
+test('poll-assumption dynamics: a Condorcet cycle gives a 3-cycle (bs7)', () => {
+  const { profile } = load(ex('bs7'));
+  const d = pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.poll);
+  assert.equal(d.attractors.length, 1);
+  assert.equal(d.attractors[0].length, 3);
+});
+
 
 test('next polls branch on ties', () => {
   assert.deepEqual(nextPolls([5, 3, 3]), ['0|1', '0|2']);

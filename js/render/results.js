@@ -55,14 +55,17 @@ export function summaryCard(profile, r, ui) {
   const unique = csp.filter((x) => x.status === 'unique').map((x) => x.x);
   const stable = csp.filter((x) => x.stability === 'stable' || x.stability === 'strong').map((x) => x.x);
   const fixedLeaders = [...new Set(r.dyn.fixed.map((n) => n.L))];
+  const pollWinners = fixedWinners(r.dynPoll);
   const showNames = profile.cands.some((c) => c.name !== c.id);
   const toCsp = (x) => () => jumpTo(ui.openCsp?.(x), 'start');
-  const toPoll = (L) => () => {
-    const node = r.dyn.fixed.find((n) => n.L === L);
-    if (!node || !ui.selectPoll) return;
-    ui.selectPoll(node.key);
-    jumpTo(document.querySelector('#leader .poll-detail'));
+  const showPoll = (anchor, node) => {
+    const sel = ui[anchor]?.selectPoll;
+    if (!node || !sel) return;
+    sel(node.key);
+    jumpTo(document.querySelector(`#${anchor} .poll-detail`));
   };
+  const toPoll = (L) => () => showPoll('leader', r.dyn.fixed.find((n) => n.L === L));
+  const toPollPair = (x) => () => showPoll('poll-assumption', pollWinners.get(x));
 
   return card('summary', 'Summary', `${fmt(profile.total)} ballots · ${profile.n} candidates · ${profile.types.length} distinct preference orders`,
     h('table', { class: 'tbl summary' },
@@ -75,7 +78,9 @@ export function summaryCard(profile, r, ui) {
         winRow('Approval: unique AV outcomes', 'csp', unique, 'winners of their own critical strategy profile', toCsp, true),
         winRow('Approval: stable outcomes', 'csp', stable, 'Nash-stable at their CSP', toCsp, true),
         winRow('Leader rule: fixed-point leaders', 'leader', fixedLeaders,
-          `${r.dyn.fixed.length} self-consistent ${plural(r.dyn.fixed.length, 'poll')}`, toPoll, true))),
+          `${r.dyn.fixed.length} self-consistent ${plural(r.dyn.fixed.length, 'poll')}`, toPoll, true),
+        winRow('Poll assumption: fixed-point winners', 'poll-assumption', [...pollWinners.keys()].sort((a, b) => a - b),
+          `${r.dynPoll.fixed.length} self-consistent ${plural(r.dynPoll.fixed.length, 'poll')}`, toPollPair, true))),
     h('p', { class: 'small muted' }, 'Click a candidate to jump to it.'),
     showNames ? h('details', { class: 'legend' }, h('summary', {}, 'Candidate names'),
       h('ul', { class: 'cand-list' }, profile.cands.map((c) => h('li', {}, h('code', {}, c.id), ' ', c.name)))) : null);
@@ -418,11 +423,41 @@ export function cspCard(profile, r, ui) {
     DOC('csp'));
 }
 
-// ---------- Approval: leader-rule dynamics ----------
-export function leaderCard(profile, r, ui) {
+// ---------- Approval: poll dynamics (leader rule, poll assumption) ----------
+const DYN_CARDS = {
+  leader: {
+    title: 'Approval voting: leader-rule poll dynamics',
+    desc: 'Each node is a poll (leader › challenger). Every voter approves the candidates they prefer to the leader, plus the leader if they prefer it to the challenger. Arrows point to the poll the resulting tally produces; ties in first or second place give several arrows.',
+    tie: (s) => (s.leaderTie === 'approve' ? 'approve L' : "don't approve L"),
+    tieLabel: 'L~C indifference',
+  },
+  'poll-assumption': {
+    title: 'Approval voting: poll-assumption dynamics',
+    desc: 'Each node is a poll naming two frontrunners, in either order. Every voter approves the frontrunner they prefer, plus every candidate they prefer to it. Each label lists first the frontrunner with more approvals, so a fixed point reads winner – runner-up. Arrows point to the top two of the resulting tally; ties in first or second place give several arrows.',
+    tie: (s) => (s.leaderTie === 'approve' ? 'approve both' : 'approve neither'),
+    tieLabel: 'Indifference between the frontrunners',
+  },
+};
+
+export const leaderCard = (profile, r, ui) => dynamicsCard(profile, r.dyn, r.settings, ui, 'leader');
+export const pollAssumptionCard = (profile, r, ui) => dynamicsCard(profile, r.dynPoll, r.settings, ui, 'poll-assumption');
+
+// Candidates that win (are first in the tally) at a fixed point, each with the first such poll.
+export function fixedWinners(d) {
+  const out = new Map();
+  for (const n of d.fixed) {
+    const max = Math.max(...n.tallies);
+    n.tallies.forEach((v, i) => { if (v === max && !out.has(i)) out.set(i, n); });
+  }
+  return out;
+}
+
+function dynamicsCard(profile, d, settings, ui, anchor) {
+  const cfg = DYN_CARDS[anchor];
+  ui = (ui[anchor] ??= {}); // per-card view state, kept across re-renders
   const N = names(profile);
-  const d = r.dyn;
-  const pollStr = (k) => k.split('|').map((i) => N.id(+i)).join(' › ');
+  const { unordered, sep } = d.strategy;
+  const pollStr = (k) => d.byKey.get(k).order.map(N.id).join(` ${sep} `);
   const many = d.nodes.length > 30;
   const hide = ui.hideSources ?? many;
 
@@ -467,14 +502,14 @@ export function leaderCard(profile, r, ui) {
 
   const table = h('details', {}, h('summary', {}, `All ${d.nodes.length} polls`),
     h('div', { class: 'scroll' }, h('table', { class: 'tbl compact' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Leader'), h('th', {}, 'Challenger'), h('th', {}, 'Approval tally'), h('th', {}, 'Next poll(s)'))),
+      h('thead', {}, h('tr', {}, unordered ? h('th', { colspan: 2 }, 'Frontrunners') : [h('th', {}, 'Leader'), h('th', {}, 'Challenger')],
+        h('th', {}, 'Approval tally'), h('th', {}, 'Next poll(s)'))),
       h('tbody', {}, d.nodes.map((n) => h('tr', { class: n.next.includes(n.key) ? 'fixedrow' : '' },
-        h('td', {}, N.chip(n.L)), h('td', {}, N.chip(n.C)),
+        h('td', {}, N.chip(n.order[0])), h('td', {}, N.chip(n.order[1])),
         h('td', { class: 'tallies' }, tallySpans(profile, N, n.tallies, [])),
         h('td', {}, n.next.map(pollStr).join(' / '), n.next.includes(n.key) ? h('span', { class: 'badge win' }, 'fixed') : null)))))));
 
-  return card('leader', 'Approval voting: leader-rule poll dynamics',
-    'Each node is a poll (leader › challenger). Every voter approves the candidates they prefer to the leader, plus the leader if they prefer it to the challenger. Arrows point to the poll the resulting tally produces; ties in first or second place give several arrows.',
+  return card(anchor, cfg.title, cfg.desc,
     h('div', { class: 'dyn-summary' },
       h('div', {}, h('h3', {}, 'Fixed points'), d.fixed.length
         ? h('ul', {}, d.fixed.map((n) => h('li', {}, h('span', { class: 'badge win' }, pollStr(n.key)))))
@@ -486,7 +521,7 @@ export function leaderCard(profile, r, ui) {
       h('span', { class: 'legend-inline small' },
         h('span', { class: 'dot fixed' }), ' fixed point ', h('span', { class: 'dot attractor' }), ' attractor ', h('span', { class: 'dot source' }), ' unreachable')),
     graphWrap,
-    h('p', { class: 'small muted' }, `L~C indifference: ${r.settings.leaderTie === 'approve' ? 'approve L' : "don't approve L"}. Hover a node to highlight its arrows; click it to see the ballots cast in that poll.`),
+    h('p', { class: 'small muted' }, `${cfg.tieLabel}: ${cfg.tie(settings)}. Hover a node to highlight its arrows; click it to see the ballots cast in that poll.`),
     detail,
-    table, DOC('leader'));
+    table, DOC(anchor));
 }

@@ -1,9 +1,12 @@
-// SVG rendering of the poll-dynamics graph: nodes are (leader, challenger) polls on a circle,
-// arrows point to the poll(s) that result when every voter follows the strategy.
+// SVG rendering of the poll-dynamics graph: nodes are polls (leader › challenger, or an unordered pair of
+// frontrunners) on a circle; arrows point to the poll(s) that result when every voter follows the strategy.
 import { s } from './dom.js';
 
 export function pollGraph(profile, dyn, { hideSources = false, selected = null, onSelect = null } = {}) {
   const id = (i) => profile.cands[i].id;
+  const { sep, unordered, id: sid } = dyn.strategy;
+  const mk = `arrow-${sid}`; // marker ids must be unique on the page (one graph per strategy)
+  const keyLabel = (k) => dyn.byKey.get(k).order.map(id).join(sep);
   const attractorKeys = new Set(dyn.attractors.flat());
   const fixedKeys = new Set(dyn.fixed.map((n) => n.key));
 
@@ -12,7 +15,7 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
   const shown = new Set(nodes.map((n) => n.key));
   const N = nodes.length;
 
-  const label = (n) => `${id(n.L)}›${id(n.C)}`;
+  const label = (n) => keyLabel(n.key);
   const maxLen = Math.max(...nodes.map((n) => label(n).length), 3);
   const r = Math.max(17, Math.min(46, maxLen * 3.7 + 7));
   const R = Math.max(110, (N * (2 * r + 14)) / (2 * Math.PI));
@@ -28,9 +31,9 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
 
   const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, class: 'pollgraph', role: 'img', 'aria-label': 'Poll dynamics graph' });
   svg.append(s('defs', {},
-    s('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+    s('marker', { id: mk, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
       s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead' })),
-    s('marker', { id: 'arrow-hl', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
+    s('marker', { id: `${mk}-hl`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
       s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead hl' }))));
 
   const edgeLayer = s('g', { class: 'edges' });
@@ -66,7 +69,7 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
         d = `M${p1.x},${p1.y} Q${mx},${my} ${p2.x},${p2.y}`;
       }
       const cls = m === n.key ? 'edge self' : 'edge';
-      const el = s('path', { d, class: cls, 'marker-end': 'url(#arrow)' });
+      const el = s('path', { d, class: cls, 'marker-end': `url(#${mk})` });
       edgeLayer.append(el);
       touch(n.key, el); touch(m, el);
       el.dataset.from = n.key; el.dataset.to = m;
@@ -79,18 +82,18 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
     const kind = fixedKeys.has(n.key) ? 'fixed' : attractorKeys.has(n.key) ? 'attractor' : n.incoming === 0 ? 'source' : '';
     const tally = profile.cands.map((cd, i) => `${cd.id} ${n.tallies[i]}`).join(', ');
     const g = s('g', { class: `node ${kind}`, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: onSelect ? 'button' : null },
-      s('title', {}, `Poll: leader ${id(n.L)}, challenger ${id(n.C)}\nApprovals: ${tally}\nNext: ${n.next.map((k) => k.split('|').map((i) => id(+i)).join('›')).join(', ')}`),
+      s('title', {}, `${unordered ? `Poll: frontrunners ${id(n.order[0])} and ${id(n.order[1])}` : `Poll: leader ${id(n.L)}, challenger ${id(n.C)}`}\nApprovals: ${tally}\nNext: ${n.next.map(keyLabel).join(', ')}`),
       s('circle', { r }),
       s('text', { 'text-anchor': 'middle', dy: '0.35em', 'font-size': Math.min(13, (2 * r - 6) / (label(n).length * 0.6)) }, label(n)));
     const on = () => {
       svg.classList.add('focus');
       g.classList.add('hl');
-      for (const e of edgeEls.get(n.key) ?? []) { e.classList.add('hl'); e.setAttribute('marker-end', 'url(#arrow-hl)'); }
+      for (const e of edgeEls.get(n.key) ?? []) { e.classList.add('hl'); e.setAttribute('marker-end', `url(#${mk}-hl)`); }
     };
     const off = () => {
       svg.classList.remove('focus');
       g.classList.remove('hl');
-      for (const e of edgeEls.get(n.key) ?? []) { e.classList.remove('hl'); e.setAttribute('marker-end', 'url(#arrow)'); }
+      for (const e of edgeEls.get(n.key) ?? []) { e.classList.remove('hl'); e.setAttribute('marker-end', `url(#${mk})`); }
     };
     g.addEventListener('mouseenter', on); g.addEventListener('mouseleave', off);
     g.addEventListener('focus', on); g.addEventListener('blur', off);

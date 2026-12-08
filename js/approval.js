@@ -4,7 +4,8 @@
 // Settings (shared by every approval analysis):
 //   sincerity:  'brams'  – approve X and everything strictly preferred to X (Brams–Fishburn sincere)
 //               'strict' – approve everything weakly preferred to X (strictly sincere, Alós-Ferrer & Buckenmaier)
-//   leaderTie:  'approve' | 'skip' – leader rule: what to do with L when indifferent between L and C
+//   leaderTie:  'approve' | 'skip' – voter indifferent between the two poll frontrunners: leader rule approves
+//               (or skips) the leader L; poll assumption approves both (or neither)
 //   admissible: true – repair every ballot to be admissible: add the whole top tier, drop the whole bottom tier
 //               (a voter indifferent among all candidates abstains). The repair never breaks sincerity.
 
@@ -48,6 +49,22 @@ export function leaderBallot(t, L, C, s) {
   if (approveL) {
     set.add(L);
     if (s.sincerity === 'strict') t.rank.forEach((r, i) => { if (r === rL) set.add(i); });
+  }
+  return repair(t, set, s);
+}
+
+// Poll assumption with frontrunners A and B (order irrelevant): approve the preferred frontrunner and
+// everything preferred to it. If A ~ B, approve both (leaderTie 'approve') or neither ('skip').
+// Unlike the leader rule, a C > X > L voter approves only C.
+export function pollAssumptionBallot(t, A, B, s) {
+  if (t.allIndifferent) return new Set();
+  const rA = t.rank[A], rB = t.rank[B], rp = Math.min(rA, rB);
+  const set = new Set();
+  t.rank.forEach((r, i) => { if (r < rp) set.add(i); });
+  if (rA !== rB || s.leaderTie === 'approve') {
+    if (rA === rp) set.add(A);
+    if (rB === rp) set.add(B);
+    if (s.sincerity === 'strict') t.rank.forEach((r, i) => { if (r === rp) set.add(i); });
   }
   return repair(t, set, s);
 }

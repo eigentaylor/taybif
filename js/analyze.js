@@ -4,7 +4,7 @@ import { buildProfile } from './profile.js';
 import { plurality, irv, borda } from './methods/simple.js';
 import { pairwise, condorcetWinner, condorcetLoser, smithSet, CONDORCET_METHODS } from './methods/condorcet.js';
 import { analyzeCSP } from './approval.js';
-import { pollDynamics } from './leader.js';
+import { pollDynamics, STRATEGIES } from './leader.js';
 
 export const DEFAULTS = { condorcet: 'rp', sincerity: 'brams', leaderTie: 'approve', admissible: true };
 
@@ -24,7 +24,8 @@ export function analyze(text, settings = DEFAULTS) {
     plur: plurality(profile),
     borda: borda(profile),
     csp: analyzeCSP(profile, settings),
-    dyn: pollDynamics(profile, settings),
+    dyn: pollDynamics(profile, settings, STRATEGIES.leader),
+    dynPoll: pollDynamics(profile, settings, STRATEGIES.poll),
   });
   return out;
 }

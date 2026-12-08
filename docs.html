@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>How it works — taybif</title>
-  <meta name="description" content="Documentation for taybif: the ABIF format, how ballots are interpreted, the voting methods, approval-voting critical strategy profiles, and leader-rule poll dynamics.">
+  <meta name="description" content="Documentation for taybif: the ABIF format, how ballots are interpreted, the voting methods, approval-voting critical strategy profiles, and leader-rule and poll-assumption poll dynamics.">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171a21'/%3E%3Cpath d='M8 22l5-12 4 8 3-5 4 9' fill='none' stroke='%237aa2f7' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
@@ -24,8 +24,8 @@
   <main class="doc">
     <h1>How it works</h1>
     <p class="lede">taybif reads an election in ABIF format and reports the standard single-winner results next to two
-      approval-voting analyses that are rarely available in other tools: critical strategy profiles and leader-rule
-      poll dynamics. This page explains each result and every interpretive choice the tool makes.</p>
+      approval-voting analyses that are rarely available in other tools: critical strategy profiles and poll dynamics
+      (under the leader rule and the poll assumption). This page explains each result and every interpretive choice the tool makes.</p>
 
     <nav class="toc" aria-label="Contents">
       <strong>Contents</strong>
@@ -40,6 +40,7 @@
         <li><a href="#indifference">Indifference settings</a></li>
         <li><a href="#csp">Critical strategy profiles</a></li>
         <li><a href="#leader">Leader-rule poll dynamics</a></li>
+        <li><a href="#poll-assumption">Poll-assumption dynamics</a></li>
         <li><a href="#thanks">Acknowledgements</a></li>
         <li><a href="#refs">References</a></li>
       </ol>
@@ -167,7 +168,7 @@
     <!-- ===================================================== -->
     <h2 id="indifference">8. Indifference settings</h2>
     <p>The Brams–Sanver and Laslier models assume strict preferences. Real ballots have ties and unranked candidates, so
-      the analyses need a rule for indifference. Three settings in the sidebar control this, and both approval analyses use them.</p>
+      the analyses need a rule for indifference. Three settings in the sidebar control this, and every approval analysis uses them.</p>
     <h3>Approval sincerity</h3>
     <p>Take a voter with <code>A &gt; B = C &gt; D</code> building the critical ballot for C:</p>
     <ul>
@@ -177,10 +178,17 @@
       <li><strong>Strict</strong>: approve everything at least as good as C, i.e. <code>{A, B, C}</code>. This is strictly sincere.
         It never splits a tie, but the extra approval for B can stop C from winning, so fewer candidates may count as AV outcomes.</li>
     </ul>
-    <h3>Leader rule, L ~ C</h3>
-    <p>The leader rule approves the leader L only if the voter prefers L to the challenger C. For a voter indifferent
-      between them, you choose: <strong>approve L</strong> (default, which keeps the current outcome when the voter does not
-      care which of the two wins) or <strong>don't approve L</strong>.</p>
+    <h3>Indifference between the two frontrunners</h3>
+    <p>One setting covers both poll analyses: what a voter does when they like the poll's two frontrunners equally.</p>
+    <ul>
+      <li><strong>Leader rule:</strong> the leader L is approved only if the voter prefers L to the challenger C. For a voter
+        indifferent between them, you choose: <strong>approve L</strong> (default, which keeps the current outcome when the
+        voter does not care which of the two wins) or <strong>don't approve L</strong>.</li>
+      <li><strong>Poll assumption:</strong> the voter approves down to the frontrunner they prefer. If they like both equally,
+        “approve” means <strong>approve both</strong> (default) and “don't approve” means <strong>approve neither</strong>.
+        A voter with <code>A &gt; B = C &gt; D</code>, polled with frontrunners B and C, approves <code>{A, B, C}</code>
+        or <code>{A}</code>.</li>
+    </ul>
     <h3>Enforce admissibility (default on)</h3>
     <p>After a ballot is built, it is <em>repaired</em>: the voter's whole top tier is added, and the whole bottom tier is removed.
       A voter indifferent among all candidates abstains. This matters only with indifference. For example:</p>
@@ -310,7 +318,39 @@
       elects the Condorcet winner.</p>
 
     <!-- ===================================================== -->
-    <h2 id="thanks">11. Acknowledgements</h2>
+    <h2 id="poll-assumption">11. Poll-assumption dynamics</h2>
+    <p>The <em>poll assumption</em> is a second poll-based strategy. Given a poll naming two frontrunners, each voter:</p>
+    <ol>
+      <li>approves the frontrunner they prefer, and</li>
+      <li>approves every candidate they strictly prefer to that frontrunner.</li>
+    </ol>
+    <p>With strict sincerity the voter approves the preferred frontrunner's whole indifference tier. A voter indifferent
+      between the two frontrunners approves both or neither (see the <a href="#indifference">indifference setting</a>).</p>
+    <p>The difference from the leader rule is what happens below the preferred frontrunner. A voter with
+      <code>C &gt; X &gt; L</code>, polled with leader L and challenger C, approves C and X under the leader rule (X is better
+      than the leader), but only C under the poll assumption (X is worse than the frontrunner they back).</p>
+    <p>The ballot does not depend on which frontrunner is ahead, so the graph is smaller than the leader-rule graph:</p>
+    <ul>
+      <li>Each <strong>node</strong> is an unordered pair <code>A–B</code>. There are <span class="math">n(n−1)/2</span> of them.
+        The label lists first the frontrunner who gets more approvals in that poll, so a fixed point reads
+        <code>winner–runner-up</code>. If the two tie, they are listed in candidate order.</li>
+      <li>Each <strong>arrow</strong> leads to the top two candidates of the resulting tally. <strong>Ties branch</strong> as
+        before: if X1 is first and X2, X3 tie for second, arrows go to <code>X1–X2</code> and <code>X1–X3</code>. If three
+        candidates tie for first, arrows go to every pair among them.</li>
+      <li>A <strong>fixed point</strong> is a pair that stays the top two. The summary lists the <strong>fixed-point
+        winners</strong>: the candidate placed first at each fixed point (both, if they tie).</li>
+      <li>Cycles, attractors, hovering, clicking and the table of polls work as in the leader-rule card.</li>
+    </ul>
+    <h3>Example: Tennessee</h3>
+    <p>Poll <code>Chat–Memph</code>: the Memphis voters approve Memphis. The Nashville voters (<code>Nash &gt; Chat &gt; Knox &gt; Memph</code>)
+      prefer Chattanooga to Memphis, so they approve Nashville and Chattanooga. The Chattanooga voters approve Chattanooga, and the
+      Knoxville voters approve Knoxville and Chattanooga. Tally: Chat 58, Memph 42, Nash 26, Knox 17, so the poll reproduces
+      itself. The same happens with Nashville or Knoxville in place of Chattanooga, since no voter approves past the
+      frontrunner they back: all three pairs that include Memphis are fixed points, and Nashville, Chattanooga and Knoxville
+      are all fixed-point winners. Under the leader rule only Nashville is.</p>
+
+    <!-- ===================================================== -->
+    <h2 id="thanks">12. Acknowledgements</h2>
     <p>Many thanks to <strong>Rob Lanphier</strong> for his work on ABIF, including
       <a href="https://github.com/electorama/abiftool" target="_blank" rel="noopener">abiftool</a> and the
       <a href="https://abif.electorama.com/awt" target="_blank" rel="noopener">ABIF web tool</a>, and to all the ABIF contributors.
@@ -319,7 +359,7 @@
       and is described on <a href="https://electowiki.org/wiki/ABIF" target="_blank" rel="noopener">Electowiki</a>.</p>
 
     <!-- ===================================================== -->
-    <h2 id="refs">12. References</h2>
+    <h2 id="refs">13. References</h2>
     <ol class="refs">
       <li>Alós-Ferrer, C. and Buckenmaier, J. (2018). <em>Strictly Sincere Best Responses under Approval Voting and Arbitrary Preferences.</em> University of Zurich, Department of Economics, Working Paper No. 302.</li>
       <li>Brams, S. J. and Fishburn, P. C. (1978). Approval Voting. <em>American Political Science Review</em> 72(3): 831–847.</li>
