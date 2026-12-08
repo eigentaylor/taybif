@@ -1,5 +1,5 @@
 // Builds the result cards from analysis output.
-import { h, fmt, pct, pctTag, card, bar, jumpTo } from './dom.js';
+import { h, fmt, pct, pctTag, card, bar, jumpTo, setChildren } from './dom.js';
 import { typeLabel } from '../profile.js';
 import { pollGraph } from './graph.js';
 import { CONDORCET_METHODS } from '../methods/condorcet.js';
@@ -224,6 +224,78 @@ function ballotTable(profile, N, ballots) {
         h('td', { class: 'num' }, fmt(t.count)), h('td', { class: 'num muted' }, pct(t.count, profile.total)),
         h('td', {}, h('code', {}, typeLabel(profile, t))), h('td', {}, h('code', {}, N.setStr(ballots[k]))));
     })));
+}
+
+// Detail panel for one poll of a dynamics graph. update(node) restyles it in place, so CSS transitions animate
+// the change from the previous poll: approval bars (scaled to all voters, so they are comparable between polls)
+// and each voter type's preference order with the approved candidates lit up.
+function pollPanel(profile, N, { back, close }) {
+  const title = h('span', { class: 'poll-title' });
+  const backBtn = h('button', { class: 'linkbtn', type: 'button', onclick: back }, '‹ Previous poll');
+  const next = h('span', {});
+  const bars = profile.cands.map((_, i) => {
+    const chip = N.chip(i);
+    const fill = h('div', { class: 'bar-fill' });
+    const bar = h('div', { class: 'bar' }, fill);
+    const num = h('span', { class: 'num' });
+    return { i, chip, bar, fill, num, row: [chip, bar, num] };
+  });
+  const ks = profile.types.map((_, k) => k).sort((a, b) => profile.types[b].count - profile.types[a].count || a - b);
+  const rows = ks.map((k) => {
+    const t = profile.types[k];
+    const cand = new Map();
+    const seps = [];
+    const parts = [];
+    let prev = null;
+    t.tiers.forEach((tier, r) => tier.forEach((i, j) => {
+      if (prev !== null) {
+        const el = h('span', { class: 'sep' }, j ? ' = ' : ' > ');
+        seps.push({ el, a: prev, b: i });
+        parts.push(el);
+      }
+      const el = h('span', { class: 'pc', title: profile.cands[i].name }, N.id(i));
+      cand.set(i, el);
+      parts.push(el);
+      prev = i;
+    }));
+    const approves = h('code', {});
+    const tr = h('tr', {},
+      h('td', { class: 'num' }, fmt(t.count)), h('td', { class: 'num muted' }, pct(t.count, profile.total)),
+      h('td', {}, h('code', { class: 'pref' }, parts)), h('td', {}, approves));
+    return { k, cand, seps, approves, tr };
+  });
+
+  const el = h('div', { class: 'poll-detail' },
+    h('h3', {}, 'Poll ', title,
+      h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: close }, '×')),
+    h('p', { class: 'small poll-nav' }, backBtn, next),
+    h('div', { class: 'poll-bars small' }, bars.map((b) => b.row)),
+    h('p', { class: 'small muted' }, 'Approvals as a share of all voters. ',
+      h('span', { class: 'chip front' }, 'X'), ' this poll’s frontrunners, ', h('span', { class: 'chip win' }, 'X'), ' the next poll’s.'),
+    h('div', { class: 'scroll scroll-y' }, h('table', { class: 'tbl compact' },
+      h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
+      h('tbody', {}, rows.map((r) => r.tr)))));
+
+  const update = (n) => {
+    const nextFront = new Set(n.next.flatMap((k) => k.split('|').map(Number)));
+    const max = Math.max(...n.tallies);
+    for (const b of bars) {
+      const v = n.tallies[b.i];
+      const cls = nextFront.has(b.i) ? 'win' : '';
+      b.chip.className = `chip ${cls} ${b.i === n.L || b.i === n.C ? 'front' : ''}`;
+      b.bar.className = `bar ${cls}`;
+      b.fill.style.width = `${profile.total > 0 ? (100 * v) / profile.total : 0}%`;
+      b.num.className = `num ${v === max && v > 0 ? 'top' : ''}`;
+      setChildren(b.num, `${fmt(v)} `, pctTag(v, profile.total));
+    }
+    for (const r of rows) {
+      const ballot = n.ballots[r.k];
+      for (const [i, e] of r.cand) e.classList.toggle('on', ballot.has(i));
+      for (const s of r.seps) s.el.classList.toggle('on', ballot.has(s.a) && ballot.has(s.b));
+      r.approves.textContent = N.setStr(ballot);
+    }
+  };
+  return { el, title, backBtn, next, update };
 }
 
 // The distinct approval ballots actually cast, with how many voters cast each.
@@ -462,30 +534,46 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
   ui.hideSources ??= many;
   const startSet = new Set(d.start);
 
-  // Clicking a node shows that poll's ballots and tally below the graph.
+  // Clicking a node shows that poll's ballots and tally below the graph. The panel is updated in place
+  // as you move between polls, so the tally bars and the approval glows animate from one poll to the next.
   if (ui.selectedPoll && !d.byKey.has(ui.selectedPoll)) ui.selectedPoll = null;
+  ui.history = (ui.history ?? []).filter((k) => d.byKey.has(k));
   const detail = h('div', { class: 'poll-detail-wrap' });
   let graph = null;
-  const select = (key, force = false) => {
-    ui.selectedPoll = !force && key === ui.selectedPoll ? null : key;
-    graph?.select(ui.selectedPoll);
+  let panel = null;
+  const show = (key) => {
+    ui.selectedPoll = key;
+    if (!key) ui.history = [];
+    graph?.select(key);
     showDetail();
   };
-  ui.selectPoll = (key) => select(key, true);
+  // Move to a poll. Only "next poll" steps are remembered, so Previous retraces the path the dynamics took
+  // from wherever you jumped in; jumping anywhere else (graph click, badge, summary link) starts a new path.
+  // Moving to the poll already shown does nothing.
+  const go = (key, step = false) => {
+    if (key === ui.selectedPoll) return;
+    if (step && ui.selectedPoll) ui.history.push(ui.selectedPoll);
+    else ui.history = [];
+    show(key);
+  };
+  const back = () => { if (ui.history.length) show(ui.history.pop()); };
+  const select = (key) => (key === ui.selectedPoll ? show(null) : go(key)); // graph clicks toggle
+  ui.selectPoll = go;
   const showDetail = () => {
     const n = ui.selectedPoll && d.byKey.get(ui.selectedPoll);
-    if (!n) { detail.replaceChildren(); return; }
+    if (!n) { detail.replaceChildren(); panel = null; return; }
+    if (!panel) { panel = pollPanel(profile, N, { back, close: () => show(null) }); detail.replaceChildren(panel.el); }
     const fixed = n.next.includes(n.key);
-    detail.replaceChildren(h('div', { class: 'poll-detail' },
-      h('h3', {}, 'Poll ', h('span', { class: `badge ${fixed ? 'win' : ''}` }, pollStr(n.key)),
-        fixed ? h('span', { class: 'small muted' }, 'fixed point') : null,
-        startSet.has(n.key) ? h('span', { class: 'small muted' }, 'starting poll') : null,
-        h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: () => select(n.key) }, '×')),
-      h('p', { class: 'small' }, 'Approval tally: ', tallySpans(profile, N, n.tallies)),
-      h('p', { class: 'small' }, n.next.length > 1 ? 'Next polls (tie): ' : 'Next poll: ',
-        n.next.map((k, j) => [j ? ' ' : null,
-          h('button', { class: 'linkbtn', type: 'button', title: 'Show this poll', onclick: () => select(k) }, pollStr(k))])),
-      h('div', { class: 'scroll scroll-y' }, ballotTable(profile, N, n.ballots))));
+    setChildren(panel.title, h('span', { class: `badge ${fixed ? 'win' : ''}` }, pollStr(n.key)),
+      fixed ? h('span', { class: 'small muted' }, 'fixed point') : null,
+      startSet.has(n.key) ? h('span', { class: 'small muted' }, 'starting poll') : null);
+    panel.backBtn.disabled = !ui.history.length;
+    panel.backBtn.title = ui.history.length ? `Back to ${pollStr(ui.history.at(-1))}` : 'No previous poll';
+    setChildren(panel.next, n.next.length > 1 ? 'Next polls (tie): ' : 'Next poll: ',
+      n.next.map((k, j) => [j ? ' ' : null, k === n.key
+        ? h('button', { class: 'linkbtn', type: 'button', disabled: true, title: 'Fixed point: this poll leads back to itself' }, pollStr(k), ' ↺')
+        : h('button', { class: 'linkbtn', type: 'button', title: 'Go to this poll', onclick: () => go(k, true) }, pollStr(k), ' ›')]));
+    panel.update(n);
   };
   const graphWrap = h('div', { class: 'graph-wrap' });
   const draw = () => {
@@ -499,7 +587,7 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
   const toggles = h('span', { class: 'toggles' },
     check('hideSources', 'Hide polls that no poll leads to'), check('trace', 'Dim polls not reachable from the start'));
   const pollBtn = (k, cls, text = pollStr(k)) =>
-    h('button', { class: `badge ${cls} badgebtn`, type: 'button', title: 'Show this poll', onclick: () => select(k, true) }, text);
+    h('button', { class: `badge ${cls} badgebtn`, type: 'button', title: 'Show this poll', onclick: () => go(k) }, text);
   const compStr = (comp) => (comp.length === 1 ? pollStr(comp[0]) : `{ ${comp.map(pollStr).join(' · ')} }`);
 
   const cycles = d.cycles.map((comp) => h('li', {}, h('span', { class: 'badge tie' }, comp.map(pollStr).join(' · '))));

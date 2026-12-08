@@ -219,6 +219,22 @@ details[open] summary { margin-bottom: 0.4rem; }
 .linkbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); font-family: var(--mono); font-size: 0.84rem; padding: 0.05rem 0.4rem; cursor: pointer; white-space: nowrap; }
 .linkbtn:hover, .linkbtn:focus-visible { border-color: var(--accent); outline: none; }
 .poll-detail .close { margin-left: auto; }
+.poll-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.linkbtn:disabled { color: var(--muted); opacity: 0.6; cursor: default; border-color: var(--border); }
+.poll-bars { display: grid; grid-template-columns: auto minmax(8rem, 1fr) auto; gap: 0.25rem 0.6rem; align-items: center; margin: 0.6rem 0 0.2rem; max-width: 44rem; }
+.poll-bars .num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; color: var(--muted); }
+.poll-bars .num.top { color: var(--win); font-weight: 600; }
+.poll-bars .bar-fill { transition: width 0.55s ease, background-color 0.55s ease; }
+.chip { transition: color 0.4s, background-color 0.4s, border-color 0.4s; }
+.chip.front { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pref .pc, .pref .sep { border-radius: 4px; transition: color 0.45s, background-color 0.45s, text-shadow 0.45s, box-shadow 0.45s; }
+.pref .pc { padding: 0 0.12em; }
+.pref .sep { color: var(--muted); }
+.pref .pc.on { color: #dbe6ff; background: rgba(122, 162, 247, 0.22); text-shadow: 0 0 6px rgba(122, 162, 247, 0.9); box-shadow: 0 0 8px rgba(122, 162, 247, 0.35); }
+.pref .sep.on { color: var(--accent); text-shadow: 0 0 6px rgba(122, 162, 247, 0.9); }
+@media (prefers-reduced-motion: reduce) {
+  .poll-bars .bar-fill, .chip, .pref .pc, .pref .sep { transition: none; }
+}
 
 /* ---------- docs page ---------- */
 .doc { max-width: 860px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
