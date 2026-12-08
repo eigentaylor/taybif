@@ -1,0 +1,11 @@
+<!--
+  Alternate taybif favicon: a lowercase "t" monogram. Not used by the site.
+  The live favicon (a pairwise graph) is inlined in the <link rel="icon"> tag
+  of index.html and docs.html. To switch to this one, either point that tag at
+  this file (href="assets/favicon-monogram.svg") or URL-encode this SVG into
+  the data: URI (< → %3C, > → %3E, # → %23).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#171a21"/>
+  <path d="M14.5 7v13.5q0 4 4 4h3M10 12.5h11" fill="none" stroke="#7aa2f7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
