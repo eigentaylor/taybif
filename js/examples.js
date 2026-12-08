@@ -179,6 +179,27 @@ export const EXAMPLES = [
 `,
   },
   {
+    id: 'oakland2022',
+    label: 'Oakland 2022 School Director D4',
+    abif: `# November 2022 Oakland School Director, District 4 (RCV), write-ins excluded.
+# Plurality elects Resnick, IRV elects Hutchinson; there is no Condorcet winner:
+# Manigo beats Hutchinson, Hutchinson beats Resnick, Resnick beats Manigo.
+{"title": "Oakland 2022 School Director D4"}
+=Hutchinson:[Mike Hutchinson]
+=Manigo:[Pecolia Manigo]
+=Resnick:[Nick Resnick]
+3563:Hutchinson>Manigo>Resnick
+2337:Hutchinson>Resnick>Manigo
+2327:Hutchinson
+4194:Manigo>Hutchinson>Resnick
+2150:Manigo>Resnick>Hutchinson
+1846:Manigo
+3095:Resnick>Hutchinson>Manigo
+3180:Resnick>Manigo>Hutchinson
+3740:Resnick
+`,
+  },
+  {
     id: 'sass',
     label: 'Example by Sass (7 candidates)',
     abif: `# An example by Sass: 20 voters, 7 candidates.

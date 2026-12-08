@@ -92,6 +92,7 @@ test('real-world and literature examples: plurality / IRV / Condorcet', () => {
     ['ak2022special', 'Peltola', 'Peltola', 'Begich'],
     ['ak2022general', 'Peltola', 'Peltola', 'Peltola'],
     ['burlington2009', 'Wright', 'Kiss', 'Montroll'],
+    ['oakland2022', 'Resnick', 'Hutchinson', null],
     ['sass', 'B', 'C', 'B'],
     ['tims1985', 'C', 'C', 'C'],
   ];
@@ -99,7 +100,8 @@ test('real-world and literature examples: plurality / IRV / Condorcet', () => {
     const { profile, ids } = load(ex(id));
     assert.deepEqual(ids(plurality(profile).winners), [plur], `${id} plurality`);
     assert.deepEqual(ids(irv(profile).winners), [ir], `${id} IRV`);
-    assert.equal(profile.cands[condorcetWinner(pairwise(profile))].id, cw, `${id} Condorcet`);
+    const c = condorcetWinner(pairwise(profile));
+    assert.equal(c === null ? null : profile.cands[c].id, cw, `${id} Condorcet`);
   }
 });
 
