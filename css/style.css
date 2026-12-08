@@ -125,6 +125,11 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .csp-panel .detail-sec p { margin: 0.35rem 0; }
 .csp-panel details { margin-top: 0.8rem; }
 .csp-picker { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.preview-note { border-left: 3px solid var(--tie); background: var(--tie-soft); border-radius: 0 6px 6px 0; padding: 0.35rem 0.6rem; }
+.preview-note[hidden] { display: none; }
+.poll-detail .tbl tr > td { transition: background-color 0.45s, box-shadow 0.45s; }
+.tbl tr.moved > td { background: var(--tie-soft); }
+.tbl tr.moved > td:first-child { box-shadow: 3px 0 0 var(--tie) inset; }
 .subsec { margin-top: 1rem; }
 .scroll-y { max-height: 360px; overflow: auto; }
 .tbl td.elim { color: var(--loss); }
@@ -238,7 +243,7 @@ details[open] summary { margin-bottom: 0.4rem; }
 .pref .pc.on { color: #dbe6ff; background: rgba(122, 162, 247, 0.22); text-shadow: 0 0 6px rgba(122, 162, 247, 0.9); box-shadow: 0 0 8px rgba(122, 162, 247, 0.35); }
 .pref .sep.on { color: var(--accent); text-shadow: 0 0 6px rgba(122, 162, 247, 0.9); }
 @media (prefers-reduced-motion: reduce) {
-  .poll-bars .bar-fill, .chip, .pref .pc, .pref .sep { transition: none; }
+  .poll-bars .bar-fill, .chip, .pref .pc, .pref .sep, .poll-detail .tbl tr > td { transition: none; }
 }
 
 /* ---------- docs page ---------- */

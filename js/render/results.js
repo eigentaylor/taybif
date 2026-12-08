@@ -253,8 +253,8 @@ function approvalViz(profile, N) {
     h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', { class: 'num' }, 'Share'), h('th', {}, 'Preference'), h('th', {}, 'Approves'))),
     h('tbody', {}, rows.map((r) => r.tr))));
 
-  // win: candidates drawn green; front: candidates outlined.
-  const update = (tallies, ballots, { win = new Set(), front = new Set() } = {}) => {
+  // win: candidates drawn green; front: candidates outlined; moved: voter types highlighted as having switched.
+  const update = (tallies, ballots, { win = new Set(), front = new Set(), moved = new Set() } = {}) => {
     const max = Math.max(...tallies);
     for (const b of bars) {
       const v = tallies[b.i];
@@ -270,6 +270,7 @@ function approvalViz(profile, N) {
       for (const [i, e] of r.cand) e.classList.toggle('on', ballot.has(i));
       for (const sp of r.seps) sp.el.classList.toggle('on', ballot.has(sp.a) && ballot.has(sp.b));
       r.approves.textContent = N.setStr(ballot);
+      r.tr.classList.toggle('moved', moved.has(r.k));
     }
   };
   return { barsEl, tableEl, update };
@@ -324,7 +325,7 @@ const STAB = {
 
 const groupDesc = (profile, t) => [fmt(t.count), ` ${plural(t.count, 'voter')} (${pct(t.count, profile.total)}) with `, h('code', {}, typeLabel(profile, t))];
 
-function unstableWhy(profile, N, row) {
+function unstableWhy(profile, N, row, pv) {
   const d = row.deviation;
   const t = profile.types[d.type];
   return h('div', { class: 'detail-sec' },
@@ -332,12 +333,14 @@ function unstableWhy(profile, N, row) {
     h('p', { class: 'small' }, 'The ', groupDesc(profile, t), ' can switch from ', h('code', {}, N.setStr(row.ballots[d.type])),
       ' to ', h('code', {}, N.setStr(d.ballot)), ', electing ', N.chips(d.winners), d.winners.length > 1 ? ' (tie)' : '',
       ', which they prefer to ', N.chip(row.x), '.'),
-    tallyCompare(profile, N, row.tallies, row.winners, d.tallies, d.winners));
+    tallyCompare(profile, N, row.tallies, row.winners, d.tallies, d.winners),
+    pv({ ballots: new Map([[d.type, d.ballot]]), tallies: d.tallies, winners: d.winners },
+      ['the ', groupDesc(profile, t), ' switch to ', h('code', {}, N.setStr(d.ballot))]));
 }
 
 const VERDICT_ORDER = { backfire: 0, short: 1, content: 2 };
 
-function stableWhy(profile, r, N, row) {
+function stableWhy(profile, r, N, row, pv) {
   const { types, total: T } = profile;
   const x = row.x;
   const P = r.P;
@@ -386,12 +389,12 @@ function stableWhy(profile, r, N, row) {
       out.push(h('p', { class: 'small muted' }, 'With ties, Prop. 10 is only indicative; taybif’s coalition search found no counterexample.'));
     }
   } else {
-    out.push(coalitionWhy(profile, r, N, row));
+    out.push(coalitionWhy(profile, r, N, row, pv));
   }
   return h('div', { class: 'detail-sec' }, out);
 }
 
-function coalitionWhy(profile, r, N, row) {
+function coalitionWhy(profile, r, N, row, pv) {
   const { types, total: T } = profile;
   const x = row.x;
   const c = row.coalition;
@@ -416,13 +419,15 @@ function coalitionWhy(profile, r, N, row) {
         h('td', {}, h('code', {}, typeLabel(profile, types[k]))),
         h('td', {}, h('code', {}, N.setStr(row.ballots[k])), ' → ', h('code', {}, N.setStr(c.ballots.get(k))))))))),
     tallyCompare(profile, N, row.tallies, row.winners, c.tallies, c.winners),
+    pv({ ballots: c.ballots, tallies: c.tallies, winners: c.winners },
+      ['the ', fmt(count), ` ${plural(count, 'voter')} in `, members.length, ` ${plural(members.length, 'group')} who prefer `, N.chip(c.y), ' to ', N.chip(x), ' switch together']),
     h('p', { class: 'small' }, 'Result: ', N.chips(c.winners, 'win'), c.winners.length > 1 ? ' (tie)' : '',
       ', which every member of the coalition prefers to ', N.chip(x), '.', members.length > 1 ? ' No single group could do this alone.' : ''));
 }
 
 // Stability explanation for one CSP row (only unique AV outcomes have a stability).
-function cspAnalysis(profile, r, N, row) {
-  if (row.status === 'unique') return row.deviation ? unstableWhy(profile, N, row) : stableWhy(profile, r, N, row);
+function cspAnalysis(profile, r, N, row, pv) {
+  if (row.status === 'unique') return row.deviation ? unstableWhy(profile, N, row, pv) : stableWhy(profile, r, N, row, pv);
   return h('div', { class: 'detail-sec' }, h('h3', {}, 'Stability'),
     h('p', { class: 'small muted' }, N.chip(row.x), row.status === 'tied'
       ? [' only ties for first at its CSP, with ', N.list(row.winners.filter((w) => w !== row.x)), ', so it cannot win outright and stability is not assessed.']
@@ -462,10 +467,12 @@ export function cspCard(profile, r, ui) {
   const picker = h('span', { class: 'csp-picker' });
   const analysis = h('div', {});
   const ballots = h('div', {});
+  const previewNote = h('p', { class: 'small preview-note', hidden: true });
   const panel = h('div', { class: 'poll-detail csp-panel' },
     h('h3', {}, title),
     h('p', { class: 'small poll-nav' }, 'Show CSP of: ', picker),
     viz.barsEl,
+    previewNote,
     h('p', { class: 'small muted' }, 'Approvals as a share of all voters. ',
       h('span', { class: 'chip front' }, 'X'), ' the candidate X, ', h('span', { class: 'chip win' }, 'X'), ' the winner(s) at CSP(X). ',
       'Voters who rank X last approve only their top choice; everyone else approves X and everything they prefer to it.'),
@@ -473,10 +480,47 @@ export function cspCard(profile, r, ui) {
     analysis,
     ballots);
 
+  // Previewing a deviation: the bars and glows animate to the ballots after the switch, the voter groups
+  // that switch are highlighted, and the same button (or the note above the table) goes back to CSP(X).
+  let active = null; // { btn, label } of the deviation being previewed
+  const showCsp = (row) => viz.update(row.tallies, row.ballots, { win: new Set(row.winners), front: new Set([row.x]) });
+  const setActive = (next) => {
+    if (active) { active.btn.textContent = active.label; active.btn.setAttribute('aria-pressed', 'false'); }
+    active = next;
+    if (active) { active.btn.textContent = `‹ Back to CSP(${N.id(sel)})`; active.btn.setAttribute('aria-pressed', 'true'); }
+  };
+  const endPreview = () => {
+    setActive(null);
+    previewNote.hidden = true;
+    showCsp(byX.get(sel));
+  };
+  // dev: { ballots: Map voter type -> new ballot, tallies, winners }; who: describes the switch.
+  const pv = (dev, who) => {
+    const label = 'Preview this switch ›';
+    const btn = h('button', { class: 'linkbtn', type: 'button', 'aria-pressed': 'false', title: 'Show the ballots and tally after this switch' }, label);
+    btn.addEventListener('click', () => {
+      if (active?.btn === btn) { endPreview(); return; }
+      const row = byX.get(sel);
+      const after = row.ballots.slice();
+      for (const [k, b] of dev.ballots) after[k] = b;
+      setActive({ btn, label });
+      viz.update(dev.tallies, after, { win: new Set(dev.winners), front: new Set([row.x]), moved: new Set(dev.ballots.keys()) });
+      setChildren(previewNote, h('strong', {}, 'Previewing: '), who, ', electing ', N.chips(dev.winners, 'win'),
+        dev.winners.length > 1 ? ' (tie)' : '', '. Highlighted rows switched. ',
+        h('button', { class: 'linkbtn', type: 'button', onclick: endPreview }, `‹ Back to CSP(${N.id(row.x)})`));
+      previewNote.hidden = false;
+      viz.barsEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return h('p', { class: 'small' }, btn);
+  };
+
   function select(x) {
     const row = byX.get(x);
     if (!row) return;
     sel = x;
+    active = null;
+    previewNote.hidden = true;
+    previewNote.replaceChildren();
     ui.cspSel = N.id(x);
     for (const [y, tr] of trs) tr.classList.toggle('sel', y === x);
     const [st, stc] = STATUS[row.status];
@@ -487,8 +531,8 @@ export function cspCard(profile, r, ui) {
       type: 'button', class: `chip chipbtn ${rw.status === 'unique' ? 'win' : ''} ${rw.x === x ? 'front' : ''}`,
       title: `Show CSP(${N.id(rw.x)})`, 'aria-pressed': String(rw.x === x), onclick: () => select(rw.x),
     }, N.id(rw.x))));
-    viz.update(row.tallies, row.ballots, { win: new Set(row.winners), front: new Set([x]) });
-    setChildren(analysis, cspAnalysis(profile, r, N, row));
+    showCsp(row);
+    setChildren(analysis, cspAnalysis(profile, r, N, row, pv));
     setChildren(ballots, h('details', {}, h('summary', {}, 'Distinct ballots cast at CSP(', N.id(x), ')'),
       groupedBallots(profile, N, row.ballots)));
   }
