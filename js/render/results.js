@@ -459,7 +459,8 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
   const { unordered, sep } = d.strategy;
   const pollStr = (k) => d.byKey.get(k).order.map(N.id).join(` ${sep} `);
   const many = d.nodes.length > 30;
-  const hide = ui.hideSources ?? many;
+  ui.hideSources ??= many;
+  const startSet = new Set(d.start);
 
   // Clicking a node shows that poll's ballots and tally below the graph.
   if (ui.selectedPoll && !d.byKey.has(ui.selectedPoll)) ui.selectedPoll = null;
@@ -478,6 +479,7 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
     detail.replaceChildren(h('div', { class: 'poll-detail' },
       h('h3', {}, 'Poll ', h('span', { class: `badge ${fixed ? 'win' : ''}` }, pollStr(n.key)),
         fixed ? h('span', { class: 'small muted' }, 'fixed point') : null,
+        startSet.has(n.key) ? h('span', { class: 'small muted' }, 'starting poll') : null,
         h('button', { class: 'linkbtn close', type: 'button', title: 'Close', onclick: () => select(n.key) }, '×')),
       h('p', { class: 'small' }, 'Approval tally: ', tallySpans(profile, N, n.tallies)),
       h('p', { class: 'small' }, n.next.length > 1 ? 'Next polls (tie): ' : 'Next poll: ',
@@ -486,15 +488,19 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
       h('div', { class: 'scroll scroll-y' }, ballotTable(profile, N, n.ballots))));
   };
   const graphWrap = h('div', { class: 'graph-wrap' });
-  const draw = (hs) => {
-    graph = pollGraph(profile, d, { hideSources: hs, selected: ui.selectedPoll, onSelect: select });
+  const draw = () => {
+    graph = pollGraph(profile, d, { hideSources: ui.hideSources, trace: !!ui.trace, selected: ui.selectedPoll, onSelect: select });
     graphWrap.replaceChildren(graph);
   };
-  draw(hide);
+  draw();
   showDetail();
-  const toggle = h('label', { class: 'check small' },
-    h('input', { type: 'checkbox', checked: hide, onchange: (e) => { ui.hideSources = e.target.checked; draw(e.target.checked); } }),
-    ' Hide polls that no poll leads to');
+  const check = (prop, text) => h('label', { class: 'check small' },
+    h('input', { type: 'checkbox', checked: !!ui[prop], onchange: (e) => { ui[prop] = e.target.checked; draw(); } }), ` ${text}`);
+  const toggles = h('span', { class: 'toggles' },
+    check('hideSources', 'Hide polls that no poll leads to'), check('trace', 'Dim polls not reachable from the start'));
+  const pollBtn = (k, cls, text = pollStr(k)) =>
+    h('button', { class: `badge ${cls} badgebtn`, type: 'button', title: 'Show this poll', onclick: () => select(k, true) }, text);
+  const compStr = (comp) => (comp.length === 1 ? pollStr(comp[0]) : `{ ${comp.map(pollStr).join(' · ')} }`);
 
   const cycles = d.cycles.map((comp) => h('li', {}, h('span', { class: 'badge tie' }, comp.map(pollStr).join(' · '))));
   const attractors = d.attractors.map((comp) => h('li', {},
@@ -516,9 +522,14 @@ function dynamicsCard(profile, d, settings, ui, anchor) {
         : h('p', { class: 'muted' }, 'None — no poll reproduces itself.')),
       h('div', {}, h('h3', {}, 'Cycles'), cycles.length ? h('ul', {}, cycles) : h('p', { class: 'muted' }, 'None')),
       h('div', {}, h('h3', {}, 'Attractors'), attractors.length ? h('ul', {}, attractors) : h('p', { class: 'muted' }, 'None'),
-        h('p', { class: 'small muted' }, 'Groups of polls the dynamics can enter but never leave.'))),
-    h('div', { class: 'graph-controls' }, toggle,
-      h('span', { class: 'legend-inline small' },
+        h('p', { class: 'small muted' }, 'Groups of polls the dynamics can enter but never leave.')),
+      h('div', {}, h('h3', {}, d.start.length > 1 ? 'Starting polls (tie)' : 'Starting poll'),
+        h('ul', {}, d.start.map((k) => h('li', {}, pollBtn(k, 'start')))),
+        h('p', { class: 'small muted' }, d.startAttractors.length > 1 ? 'Can end in: ' : 'Ends in: ',
+          d.startAttractors.map((comp, j) => [j ? ' ' : null, pollBtn(comp[0], comp.length === 1 ? 'win' : 'tie', compStr(comp))])),
+        h('p', { class: 'small muted' }, 'Everyone approves only their top choice(s).'))),
+    h('div', { class: 'graph-controls' }, toggles,
+      h('span', { class: 'legend-inline small' }, h('span', { class: 'start-key' }, '→'), ' starting poll',
         h('span', { class: 'dot fixed' }), ' fixed point ', h('span', { class: 'dot attractor' }), ' attractor ', h('span', { class: 'dot source' }), ' unreachable')),
     graphWrap,
     h('p', { class: 'small muted' }, `${cfg.tieLabel}: ${cfg.tie(settings)}. Hover a node to highlight its arrows; click it to see the ballots cast in that poll.`),

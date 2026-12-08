@@ -11,6 +11,8 @@ Paste or open an ABIF file and taybif shows the usual single-winner results next
 - **Approval: leader-rule poll dynamics** (Laslier 2009): a graph of how polls lead to polls when every voter follows the leader rule, with fixed points, cycles and attractors highlighted
 - **Approval: poll-assumption dynamics**: the same kind of graph when each voter approves whichever of the two frontrunners they prefer, plus everyone ranked above it (a voter with `C > X > L` approves only `C`, where the leader rule would approve `C` and `X`). Polls are unordered pairs of frontrunners.
 
+Both dynamics graphs mark the **starting poll**: the top two when everyone casts an admissible bullet vote (their top choice, or all tied top choices). They also show which attractors the dynamics can reach from it.
+
 Ties on ballots (`A=B`) and unranked candidates are fully supported. You choose how indifference is handled in the approval analyses: Brams–Fishburn or strict sincerity, what a voter does when indifferent between the two frontrunners (leader rule: approve the leader or not; poll assumption: approve both or neither), and whether ballots are kept admissible. See **[docs.html](docs.html)** for the details of every method and setting.
 
 Everything runs client-side; no ballot data leaves the browser. The **Copy share link** button encodes the ballots and settings into the URL.
@@ -61,7 +63,6 @@ Push to GitHub, then **Settings → Pages → Build and deployment → Deploy fr
 
 ## Roadmap
 
-- **Default starting poll**: mark the plurality poll as the natural starting point of each dynamics graph (tie handling to be decided).
 - STAR / score-based analyses using ABIF ratings.
 
 ## Acknowledgements

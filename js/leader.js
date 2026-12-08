@@ -51,7 +51,18 @@ export function pollDynamics(profile, settings, strategy = STRATEGIES.leader) {
     return closed && nonTrivial;
   });
   const cycles = sccs.filter((comp) => comp.length > 1);
-  return { strategy, nodes, byKey, fixed, cycles, attractors };
+
+  // Starting poll(s): the top two when every voter approves only their top tier (an admissible bullet
+  // vote; a voter with several candidates tied first approves all of them). Ties give several starts.
+  const startTallies = tallyTypes(n, types, types.map((t) => (t.allIndifferent ? new Set() : new Set(t.top))));
+  const start = nextPolls(startTallies, strategy.unordered);
+  // Every poll reachable from a start, and the attractors the dynamics can end in from there.
+  const reach = new Set(start);
+  for (const queue = [...start]; queue.length;) {
+    for (const m of byKey.get(queue.shift()).next) if (!reach.has(m)) { reach.add(m); queue.push(m); }
+  }
+  const startAttractors = attractors.filter((comp) => reach.has(comp[0]));
+  return { strategy, nodes, byKey, fixed, cycles, attractors, startTallies, start, reach, startAttractors };
 }
 
 // Top two of a tally, branching on ties. With unordered, keys are sorted pairs and duplicates are dropped.

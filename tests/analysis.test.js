@@ -283,6 +283,21 @@ test('poll-assumption dynamics: unordered pairs, Tennessee fixed points', () => 
   assert.deepEqual(d.fixed.map((n) => n.key).sort(), [k('Memph', 'Nash'), k('Memph', 'Chat'), k('Memph', 'Knox')].sort());
 });
 
+test('starting poll: admissible bullet votes, ties give several starts', () => {
+  // Tennessee: Memphis leads first preferences, Nashville second; the leader rule ends at Nash > Memph
+  const tn = load(ex('tennessee'));
+  const k = (a, b) => `${tn.idx(a)}|${tn.idx(b)}`;
+  const d = pollDynamics(tn.profile, DEFAULT_SETTINGS, STRATEGIES.leader);
+  assert.deepEqual(d.start, [k('Memph', 'Nash')]);
+  assert.deepEqual(d.startAttractors, [[k('Nash', 'Memph')]]);
+  assert.ok(d.reach.has(k('Nash', 'Memph')));
+  // A voter with A = B on top approves both (plurality would split): tallies A 3, B 3, C 2
+  const { profile, idx } = load('=A:[A]\n=B:[B]\n=C:[C]\n3:A=B>C\n2:C>A>B\n');
+  const A = idx('A'), B = idx('B');
+  assert.deepEqual(pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.leader).start, [`${A}|${B}`, `${B}|${A}`]);
+  assert.deepEqual(pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.poll).start, [`${Math.min(A, B)}|${Math.max(A, B)}`]);
+});
+
 test('poll-assumption labels put the frontrunner with more approvals first', () => {
   const { profile, idx } = load(ex('ak2022special'));
   const d = pollDynamics(profile, DEFAULT_SETTINGS, STRATEGIES.poll);

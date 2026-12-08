@@ -13,6 +13,7 @@
   --loss-soft: rgba(242, 122, 138, 0.13);
   --tie: #e3b867;
   --tie-soft: rgba(227, 184, 103, 0.15);
+  --start: #c3a6ff;
   --radius: 10px;
   --mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -168,6 +169,10 @@ td > .badge:first-child { margin-left: 0; }
 .badge.ok { background: var(--accent-soft); color: var(--accent); }
 .badge.tie { background: var(--tie-soft); color: var(--tie); }
 .badge.loss { background: var(--loss-soft); color: var(--loss); }
+.badge.start { background: rgba(195, 166, 255, 0.15); color: var(--start); }
+.badgebtn { border: 1px solid transparent; cursor: pointer; font-family: var(--mono); margin-left: 0; }
+.badgebtn:hover, .badgebtn:focus-visible { border-color: currentColor; outline: none; }
+.toggles { display: inline-flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
 
 details { margin-top: 0.6rem; }
 details summary { cursor: pointer; color: var(--accent); font-size: 0.86rem; user-select: none; }
@@ -185,6 +190,7 @@ details[open] summary { margin-bottom: 0.4rem; }
 .dot.fixed { background: var(--win-soft); border-color: var(--win); }
 .dot.attractor { background: var(--tie-soft); border-color: var(--tie); }
 .dot.source { opacity: 0.45; }
+.start-key { color: var(--start); font-weight: 700; margin-left: 0.5rem; }
 .graph-wrap { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; }
 .pollgraph { width: 100%; max-height: 760px; display: block; margin: 0 auto; }
 .pollgraph .edge { fill: none; stroke: #4a5366; stroke-width: 1.4; transition: opacity 0.15s; }
@@ -199,6 +205,10 @@ details[open] summary { margin-bottom: 0.4rem; }
 .pollgraph .node.fixed circle { fill: #1d2a1d; stroke: var(--win); stroke-width: 2; }
 .pollgraph .node.attractor circle { fill: #2a2417; stroke: var(--tie); stroke-width: 2; }
 .pollgraph .node.source { opacity: 0.55; }
+.pollgraph .start-arrow { stroke: var(--start); stroke-width: 2.2; }
+.pollgraph .arrowhead.start { fill: var(--start); }
+.pollgraph .node.dim, .pollgraph .edge.dim, .pollgraph .start-arrow.dim { opacity: 0.12; }
+.pollgraph.focus .edge.dim.hl { opacity: 0.5; }
 .pollgraph .node.hl circle { stroke: var(--accent); stroke-width: 2.5; }
 .pollgraph .node[role=button] { cursor: pointer; }
 .pollgraph .node.selected circle { stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: 4 2; }

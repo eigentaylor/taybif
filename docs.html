@@ -307,9 +307,14 @@
         expectation, i.e. a leader-rule equilibrium.</li>
       <li><strong>Cycles</strong> are sets of polls that lead into each other. <strong>Attractors</strong> (amber) are groups of
         polls that the dynamics can reach but never leave. Every path through the graph eventually ends in an attractor.</li>
+      <li>The <strong>starting poll</strong> (purple arrow coming in from outside the circle) is where the dynamics begin
+        before any poll is known: every voter approves only their top choice, or all of their tied top choices (an admissible
+        bullet vote). This differs from the Plurality card, which splits a vote with tied first choices. Ties in this tally
+        give several starting polls, following the same rule as the arrows. The card lists the attractors the dynamics can end in
+        from the start, and the checkbox “Dim polls not reachable from the start” fades every other poll.</li>
     </ul>
     <p>Hover over a node (or focus it with the keyboard) to highlight its arrows. Its tooltip shows the full tally. Click it (or press Enter) to open a panel under the graph with that poll’s tally, the ballot each group of voters casts, and buttons to step to the next poll. For more than
-      30 nodes, polls that nothing leads to are hidden by default, and a checkbox shows them again. The table under the graph
+      30 nodes, polls that nothing leads to are hidden by default (starting polls are always shown), and a checkbox shows them again. The table under the graph
       lists every poll.</p>
     <h3>Example: Tennessee</h3>
     <p>Poll <code>Nash›Memph</code>: the Memphis voters approve only Memphis. The Nashville voters approve Nashville. The
@@ -339,7 +344,8 @@
         candidates tie for first, arrows go to every pair among them.</li>
       <li>A <strong>fixed point</strong> is a pair that stays the top two. The summary lists the <strong>fixed-point
         winners</strong>: the candidate placed first at each fixed point (both, if they tie).</li>
-      <li>Cycles, attractors, hovering, clicking and the table of polls work as in the leader-rule card.</li>
+      <li>Cycles, attractors, the starting poll, hovering, clicking and the table of polls work as in the leader-rule card.
+        The starting pairs are the top two of the same bullet-vote tally, with order dropped.</li>
     </ul>
     <h3>Example: Tennessee</h3>
     <p>Poll <code>Chat–Memph</code>: the Memphis voters approve Memphis. The Nashville voters (<code>Nash &gt; Chat &gt; Knox &gt; Memph</code>)

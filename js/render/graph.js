@@ -2,16 +2,19 @@
 // frontrunners) on a circle; arrows point to the poll(s) that result when every voter follows the strategy.
 import { s } from './dom.js';
 
-export function pollGraph(profile, dyn, { hideSources = false, selected = null, onSelect = null } = {}) {
+export function pollGraph(profile, dyn, { hideSources = false, trace = false, selected = null, onSelect = null } = {}) {
   const id = (i) => profile.cands[i].id;
   const { sep, unordered, id: sid } = dyn.strategy;
   const mk = `arrow-${sid}`; // marker ids must be unique on the page (one graph per strategy)
   const keyLabel = (k) => dyn.byKey.get(k).order.map(id).join(sep);
   const attractorKeys = new Set(dyn.attractors.flat());
   const fixedKeys = new Set(dyn.fixed.map((n) => n.key));
+  const startKeys = new Set(dyn.start);
+  // With trace on, polls the dynamics cannot reach from the starting poll(s) are dimmed.
+  const dim = (k) => trace && !dyn.reach.has(k);
 
   let nodes = dyn.nodes;
-  if (hideSources) nodes = nodes.filter((n) => n.incoming > 0);
+  if (hideSources) nodes = nodes.filter((n) => n.incoming > 0 || startKeys.has(n.key));
   const shown = new Set(nodes.map((n) => n.key));
   const N = nodes.length;
 
@@ -34,7 +37,9 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
     s('marker', { id: mk, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
       s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead' })),
     s('marker', { id: `${mk}-hl`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' },
-      s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead hl' }))));
+      s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead hl' })),
+    s('marker', { id: `${mk}-start`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' },
+      s('path', { d: 'M0,0 L10,5 L0,10 z', class: 'arrowhead start' }))));
 
   const edgeLayer = s('g', { class: 'edges' });
   const nodeLayer = s('g', { class: 'nodes' });
@@ -42,6 +47,21 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
 
   const edgeEls = new Map(); // node key -> [edge elements touching it]
   const touch = (k, el) => { if (!edgeEls.has(k)) edgeEls.set(k, []); edgeEls.get(k).push(el); };
+
+  // A starting poll gets an arrow coming in from outside the circle. If it also has a self-loop,
+  // the two are rotated apart so they don't overlap.
+  const START_TURN = 0.55;
+  for (const n of nodes) {
+    if (!startKeys.has(n.key)) continue;
+    const a = pos.get(n.key);
+    const th = a.th - (fixedKeys.has(n.key) ? START_TURN : 0);
+    const from = r + 40, to = r + 3;
+    const el = s('path', {
+      d: `M${a.x + from * Math.cos(th)},${a.y + from * Math.sin(th)} L${a.x + to * Math.cos(th)},${a.y + to * Math.sin(th)}`,
+      class: `start-arrow${dim(n.key) ? ' dim' : ''}`, 'marker-end': `url(#${mk}-start)` },
+      s('title', {}, 'Starting poll: every voter approves only their top choice(s)'));
+    edgeLayer.append(el);
+  }
 
   for (const n of nodes) {
     const a = pos.get(n.key);
@@ -51,7 +71,7 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
       let d;
       if (m === n.key) {
         // self-loop, pointing outward from the circle
-        const th = a.th, spread = 0.55, far = r + 34;
+        const th = a.th + (startKeys.has(n.key) ? START_TURN : 0), spread = 0.55, far = r + 34;
         const p1 = { x: a.x + r * Math.cos(th - spread), y: a.y + r * Math.sin(th - spread) };
         const p2 = { x: a.x + r * Math.cos(th + spread), y: a.y + r * Math.sin(th + spread) };
         const c1 = { x: a.x + far * Math.cos(th - spread * 1.6), y: a.y + far * Math.sin(th - spread * 1.6) };
@@ -68,7 +88,7 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
         const p2 = { x: b.x + s2.x * (r + 2), y: b.y + s2.y * (r + 2) };
         d = `M${p1.x},${p1.y} Q${mx},${my} ${p2.x},${p2.y}`;
       }
-      const cls = m === n.key ? 'edge self' : 'edge';
+      const cls = (m === n.key ? 'edge self' : 'edge') + (dim(n.key) ? ' dim' : '');
       const el = s('path', { d, class: cls, 'marker-end': `url(#${mk})` });
       edgeLayer.append(el);
       touch(n.key, el); touch(m, el);
@@ -79,10 +99,11 @@ export function pollGraph(profile, dyn, { hideSources = false, selected = null, 
   const nodeEls = new Map();
   for (const n of nodes) {
     const p = pos.get(n.key);
-    const kind = fixedKeys.has(n.key) ? 'fixed' : attractorKeys.has(n.key) ? 'attractor' : n.incoming === 0 ? 'source' : '';
+    const kind = fixedKeys.has(n.key) ? 'fixed' : attractorKeys.has(n.key) ? 'attractor'
+      : n.incoming === 0 && !startKeys.has(n.key) ? 'source' : '';
     const tally = profile.cands.map((cd, i) => `${cd.id} ${n.tallies[i]}`).join(', ');
-    const g = s('g', { class: `node ${kind}`, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: onSelect ? 'button' : null },
-      s('title', {}, `${unordered ? `Poll: frontrunners ${id(n.order[0])} and ${id(n.order[1])}` : `Poll: leader ${id(n.L)}, challenger ${id(n.C)}`}\nApprovals: ${tally}\nNext: ${n.next.map(keyLabel).join(', ')}`),
+    const g = s('g', { class: `node ${kind}${startKeys.has(n.key) ? ' start' : ''}${dim(n.key) ? ' dim' : ''}`, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: onSelect ? 'button' : null },
+      s('title', {}, `${unordered ? `Poll: frontrunners ${id(n.order[0])} and ${id(n.order[1])}` : `Poll: leader ${id(n.L)}, challenger ${id(n.C)}`}\nApprovals: ${tally}\nNext: ${n.next.map(keyLabel).join(', ')}${startKeys.has(n.key) ? '\nStarting poll (everyone approves only their top choice)' : ''}`),
       s('circle', { r }),
       s('text', { 'text-anchor': 'middle', dy: '0.35em', 'font-size': Math.min(13, (2 * r - 6) / (label(n).length * 0.6)) }, label(n)));
     const on = () => {
