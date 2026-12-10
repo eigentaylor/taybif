@@ -203,6 +203,7 @@ export const EXAMPLES = [
     id: 'sass',
     label: 'IRV monotonicity failure, by Sass (7 candidates)',
     abif: `# An example by Sass: 20 voters, 7 candidates.
+# Video: https://youtu.be/JjYNGYb2uCc
 # B is the Condorcet winner, yet IRV elects C. IRV is not monotonic here: two voters
 # ranking C higher would elect E, and one voter moving E up past B would elect B.
 {"title": "IRV monotonicity failure (example by Sass)"}
