@@ -1,6 +1,11 @@
-// SVG Sankey diagram of an IRV count: one column per round, a bar per continuing candidate (plus Exhausted at the
+// SVG Sankey diagrams of IRV counts: one column per round, a bar per continuing candidate (plus Exhausted at the
 // bottom) with height proportional to votes, and bands carrying votes from each round to the next. Bands that stay
 // with a candidate are faint; transfers from eliminated candidates are drawn brighter.
+//
+// A chart can hold several counts of the same election ("states", e.g. as cast and after a change) and morph
+// between them: every bar, band and label is keyed (round, candidate, destination), so what exists in both counts
+// slides and resizes, and what exists in only one grows from or shrinks to nothing. A state may also carry a
+// `stripe`: a subset of its ballots (the changed voters) traced as a gold band along the top of each band they ride.
 import { h, s, fmt, pct } from './dom.js';
 import { irvFlows, EXHAUSTED } from '../methods/simple.js';
 
@@ -12,131 +17,193 @@ const EXH_COLOR = '#4a5263';
 
 const NODE_W = 14, GAP = 10, HEAD = 26, PAD_L = 2, PAD_R = 124, PLOT_H = 300, TARGET_W = 880;
 const MIN_LABEL = 11; // px: shorter bars get no label (the tooltip carries it)
+const MORPH_MS = 900;
 let uid = 0;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lerp = (a, b, e) => a + (b - a) * e;
 
-export function irvSankey(profile, res) {
-  const { rounds, winners } = res;
+// states: [{ profile, res, label?, stripe? }]. All states must be counts of the same candidates and voter total.
+// stripe: { ballots, label } — ballots (a subset of the state's) to trace in gold.
+export function sankeyChart(states) {
+  const profile = states[0].profile;
   const T = profile.total;
-  const R = rounds.length;
+  const nCols = Math.max(...states.map((st) => st.res.rounds.length));
   const id = (c) => (c === EXHAUSTED ? 'Exhausted' : profile.cands[c].id);
   const fullName = (c) => (c === EXHAUSTED ? 'Exhausted ballots' : profile.cands[c].name);
-  const flows = irvFlows(profile, res);
 
-  // Row order matches the round table: last eliminated (the winner) on top, first eliminated at the bottom.
-  const out = (i) => { const r = rounds.findIndex((x) => x.eliminated.includes(i)); return r === -1 ? 1e9 : r; };
-  const first = rounds[0].tallies;
+  // Row order and colors come from the first state, so they hold still while the chart morphs.
+  const base = states[0].res;
+  const out = (i) => { const r = base.rounds.findIndex((x) => x.eliminated.includes(i)); return r === -1 ? 1e9 : r; };
+  const first = base.rounds[0].tallies;
   const order = [...Array(profile.n).keys()].sort((a, b) => out(b) - out(a) || first[b] - first[a] || a - b);
   const rank = [...Array(profile.n).keys()].sort((a, b) => first[b] - first[a] || a - b);
   const color = new Map(rank.map((c, k) => [c, k < SLOTS.length ? SLOTS[k] : OTHER]));
   color.set(EXHAUSTED, EXH_COLOR);
 
-  // Nodes: column k holds round k's continuing candidates with votes, then Exhausted if any.
-  const value = (k, c) => (c === EXHAUSTED ? rounds[k].exhausted : rounds[k].tallies[c]);
-  const cols = rounds.map((rd, k) => [...order.filter((c) => rd.continuing.includes(c) && rd.tallies[c] > 1e-9),
+  const cols = (res) => res.rounds.map((rd) => [...order.filter((c) => rd.continuing.includes(c) && rd.tallies[c] > 1e-9),
     ...(rd.exhausted > 1e-9 ? [EXHAUSTED] : [])]);
-  const maxNodes = Math.max(...cols.map((col) => col.length));
+  const maxNodes = Math.max(...states.flatMap((st) => cols(st.res).map((col) => col.length)));
   const scale = (PLOT_H - (maxNodes - 1) * GAP) / T;
-  const colW = R > 1 ? Math.max(120, Math.min(380, (TARGET_W - PAD_L - NODE_W - PAD_R) / (R - 1))) : 0;
-  const W = PAD_L + (R - 1) * colW + NODE_W + PAD_R;
+  const colW = nCols > 1 ? Math.max(120, Math.min(380, (TARGET_W - PAD_L - NODE_W - PAD_R) / (nCols - 1))) : 0;
+  const W = PAD_L + (nCols - 1) * colW + NODE_W + PAD_R;
   const H = HEAD + PLOT_H + 4;
   const x = (k) => PAD_L + k * colW;
 
-  const nodes = cols.map((col, k) => {
-    let y = HEAD;
-    return new Map(col.map((c) => {
-      const hgt = value(k, c) * scale;
-      const n = { c, k, y, h: hgt, v: value(k, c), outY: y, inY: y };
-      y += hgt + GAP;
-      return [c, n];
-    }));
-  });
-  const active = (k) => rounds[k].continuing.reduce((sum, c) => sum + rounds[k].tallies[c], 0);
+  const layouts = states.map((st) => layout(st, cols(st.res), scale));
+  const multi = states.length > 1;
 
-  // Bands: leave each source bar in target order and enter each target bar in source order, so they don't cross
-  // more than they must.
-  const pos = (k, c) => nodes[k].get(c)?.y ?? Infinity;
-  const links = flows.flatMap((list, k) => list.map((l) => ({ ...l, k })));
-  for (const l of [...links].sort((a, b) => a.k - b.k || pos(a.k, a.from) - pos(a.k, b.from) || pos(a.k + 1, a.to) - pos(a.k + 1, b.to))) {
-    const src = nodes[l.k].get(l.from);
-    l.y0 = src.outY; src.outY += l.v * scale;
-  }
-  for (const l of [...links].sort((a, b) => a.k - b.k || pos(a.k + 1, a.to) - pos(a.k + 1, b.to) || pos(a.k, a.from) - pos(a.k, b.from))) {
-    const dst = nodes[l.k + 1].get(l.to);
-    l.y1 = dst.inY; dst.inY += l.v * scale;
-  }
-
-  const band = (l) => {
-    const x0 = x(l.k) + NODE_W, x1 = x(l.k + 1), xm = (x0 + x1) / 2, t = l.v * scale;
-    return `M${x0},${l.y0}C${xm},${l.y0} ${xm},${l.y1} ${x1},${l.y1}L${x1},${l.y1 + t}C${xm},${l.y1 + t} ${xm},${l.y0 + t} ${x0},${l.y0 + t}Z`;
-  };
-
+  // ---- elements, one per key across all states ----
   const clipId = `sk-clip-${++uid}`;
   const clipRect = s('rect', { x: 0, y: 0, width: W, height: H });
   const svg = s('svg', {
     viewBox: `0 0 ${W} ${H}`, class: 'sankey', role: 'img', width: W, height: H,
     style: `max-width:${W}px; min-width:${Math.min(W, 560)}px`,
-    'aria-label': `Vote flows across ${R} rounds of instant-runoff counting. Switch to Table for the numbers.`,
+    'aria-label': `Vote flows across the rounds of instant-runoff counting. Switch to Table for the numbers.`,
   }, s('defs', {}, s('clipPath', { id: clipId }, clipRect)));
 
-  svg.append(s('g', { class: 'sk-heads' }, rounds.map((_, k) =>
-    s('text', { x: x(k) + NODE_W / 2, y: 14, 'text-anchor': k === 0 ? 'start' : 'middle', class: 'sk-head' }, `Round ${k + 1}`))));
+  const heads = [...Array(nCols).keys()].map((k) =>
+    s('text', { x: x(k) + NODE_W / 2, y: 14, 'text-anchor': k === 0 ? 'start' : 'middle', class: 'sk-head' }, `Round ${k + 1}`));
+  svg.append(s('g', { class: 'sk-heads' }, heads));
 
-  const linkEls = links.map((l) => {
-    const stay = l.from === l.to;
-    const el = s('path', { d: band(l), fill: color.get(l.from), class: `sk-link ${stay ? 'stay' : 'move'}` });
-    el._l = l;
-    return el;
+  const union = (pick) => [...new Set(layouts.flatMap((L) => [...pick(L).keys()]))];
+  // Per element: g[i] is its geometry in state i, or null if absent there.
+  const mkBands = (pick, cls) => union(pick).map((key) => {
+    const g = layouts.map((L) => pick(L).get(key) ?? null);
+    const any = g.find(Boolean);
+    const stay = any.from === any.to;
+    const el = s('path', { fill: cls === 'sk-stripe' ? null : color.get(any.from), class: `${cls} ${stay ? 'stay' : 'move'}` });
+    return { el, g, kind: cls };
   });
-  svg.append(s('g', { class: 'sk-links', 'clip-path': `url(#${clipId})` }, linkEls));
+  const links = mkBands((L) => L.links, 'sk-link');
+  const stripes = mkBands((L) => L.stripes, 'sk-stripe');
+  svg.append(s('g', { class: 'sk-links', 'clip-path': `url(#${clipId})` }, links.map((b) => b.el), stripes.map((b) => b.el)));
 
-  const nodeEls = [];
-  const labels = [];
-  nodes.forEach((col, k) => {
-    for (const n of col.values()) {
-      const elim = n.c !== EXHAUSTED && rounds[k].eliminated.includes(n.c);
-      const won = k === R - 1 && winners.includes(n.c);
-      const el = s('rect', {
-        x: x(k), y: n.y, width: NODE_W, height: Math.max(n.h, 1), rx: Math.min(3, n.h / 2),
-        fill: color.get(n.c), class: `sk-node${elim ? ' elim' : ''}`, tabindex: 0,
-        'aria-label': `${fullName(n.c)}, round ${k + 1}: ${fmt(n.v)} votes${elim ? ', eliminated' : ''}${won ? ', winner' : ''}`,
-      });
-      el._n = { ...n, elim, won };
-      nodeEls.push(el);
-      if (n.h < MIN_LABEL) continue;
-      const tx = x(k) + NODE_W + 5, cy = n.y + n.h / 2;
-      const two = n.h >= 28;
-      labels.push(s('text', { x: tx, y: two ? cy - 2 : cy + 4, class: `sk-label${won ? ' win' : ''}${n.c === EXHAUSTED ? ' exh' : ''}` },
-        s('tspan', { class: 'sk-id' }, id(n.c)),
-        elim ? s('tspan', { class: 'sk-x' }, ' ✕') : null,
-        won ? s('tspan', {}, ' ✓') : null,
-        two ? s('tspan', { x: tx, dy: 13, class: 'sk-v' }, fmt(n.v)) : s('tspan', { class: 'sk-v' }, ` ${fmt(n.v)}`)));
+  const nodes = union((L) => L.nodes).map((key) => {
+    const g = layouts.map((L) => L.nodes.get(key) ?? null);
+    const any = g.find(Boolean);
+    const el = s('rect', { x: x(any.k), width: NODE_W, fill: color.get(any.c), class: 'sk-node', tabindex: 0 });
+    // One label per state (its numbers differ); they travel with the bar and cross-fade.
+    const labels = g.map((n, i) => (n && n.h >= MIN_LABEL ? nodeLabel(n, i) : null));
+    return { el, g, labels, c: any.c, k: any.k };
+  });
+  svg.append(s('g', { class: 'sk-nodes' }, nodes.map((n) => n.el)),
+    s('g', { class: 'sk-labels' }, nodes.flatMap((n) => n.labels.filter(Boolean))));
+
+  function nodeLabel(n, i) {
+    const won = n.k === states[i].res.rounds.length - 1 && states[i].res.winners.includes(n.c);
+    const two = n.h >= 28;
+    return s('g', { class: 'sk-lab' }, s('text', { x: 0, y: two ? -2 : 4, class: `sk-label${won ? ' win' : ''}${n.c === EXHAUSTED ? ' exh' : ''}` },
+      s('tspan', { class: 'sk-id' }, id(n.c)),
+      n.elim ? s('tspan', { class: 'sk-x' }, ' ✕') : null,
+      won ? s('tspan', {}, ' ✓') : null,
+      two ? s('tspan', { x: 0, dy: 13, class: 'sk-v' }, fmt(n.v)) : s('tspan', { class: 'sk-v' }, ` ${fmt(n.v)}`)));
+  }
+
+  // ---- drawing at a point between two states ----
+  const band = (k, y0, y1, t) => {
+    const x0 = x(k) + NODE_W, x1 = x(k + 1), xm = (x0 + x1) / 2;
+    return `M${x0},${y0}C${xm},${y0} ${xm},${y1} ${x1},${y1}L${x1},${y1 + t}C${xm},${y1 + t} ${xm},${y0 + t} ${x0},${y0 + t}Z`;
+  };
+  // An absent end keeps the other end's place with zero size, so it grows from (or shrinks to) a line.
+  const ends = (g, a, b) => {
+    const none = { ...(g[a] ?? g[b] ?? g.find(Boolean)), t: 0, h: 0 };
+    return [g[a] ?? none, g[b] ?? none];
+  };
+
+  let cur = 0;
+  const paint = (a, b, e) => {
+    for (const { el, g } of [...links, ...stripes]) {
+      const [p, q] = ends(g, a, b);
+      el.setAttribute('d', band(p.k, lerp(p.y0, q.y0, e), lerp(p.y1, q.y1, e), Math.max(0, lerp(p.t, q.t, e))));
     }
-  });
-  svg.append(s('g', { class: 'sk-nodes' }, nodeEls), s('g', { class: 'sk-labels' }, labels));
+    for (const n of nodes) {
+      const [p, q] = ends(n.g, a, b);
+      const y = lerp(p.y, q.y, e), hh = Math.max(0, lerp(p.h, q.h, e));
+      n.el.setAttribute('y', y);
+      n.el.setAttribute('height', hh);
+      n.el.setAttribute('rx', Math.min(3, hh / 2));
+      n.labels.forEach((lab, i) => {
+        if (!lab) return;
+        lab.setAttribute('transform', `translate(${x(n.k) + NODE_W + 5},${y + hh / 2})`);
+        lab.style.opacity = i === a && i === b ? 1 : i === a ? 1 - e : i === b ? e : 0;
+      });
+    }
+  };
+
+  // Classes that describe the current state: presence, eliminations, and (with several states) what differs.
+  const other = (i) => (i === 0 ? 1 : 0);
+  const settle = (i) => {
+    cur = i;
+    for (const b of [...links, ...stripes]) b.el.classList.toggle('absent', !b.g[i]);
+    for (const n of nodes) {
+      const g = n.g[i], o = multi ? n.g[other(i)] : g;
+      n.el.classList.toggle('absent', !g);
+      n.el.classList.toggle('elim', !!g?.elim);
+      n.el.classList.toggle('diff', multi && !!g && (!o || Math.abs(o.v - g.v) > 1e-9));
+      n.el.setAttribute('aria-label', g ? `${fullName(n.c)}, round ${n.k + 1}: ${fmt(g.v)} votes${g.elim ? ', eliminated' : ''}` : '');
+      if (g) n.el.removeAttribute('aria-hidden'); else n.el.setAttribute('aria-hidden', 'true');
+      n.el.setAttribute('tabindex', g ? 0 : -1);
+    }
+    heads.forEach((el, k) => el.classList.toggle('absent', k >= states[i].res.rounds.length));
+  };
+
+  let raf = 0;
+  const show = (i, animate = true) => {
+    cancelAnimationFrame(raf);
+    hide();
+    const from = cur;
+    settle(i);
+    if (!animate || from === i || reducedMotion()) { paint(i, i, 1); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / MORPH_MS);
+      const e = p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
+      paint(from, i, e);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
+  settle(0);
+  paint(0, 0, 1);
 
   // ---- hover / focus: tooltip, and a candidate's bands highlighted across every round ----
   const tip = h('div', { class: 'sk-tip', hidden: true });
   const wrap = h('div', { class: 'sankey-wrap' }, svg, tip);
-  const keyLine = (c) => h('span', { class: 'sk-key', style: `background:${color.get(c)}` });
+  const keyLine = (c) => h('span', { class: 'sk-key', style: `background:${c === null ? 'var(--tie)' : color.get(c)}` });
   const row = (strong, ...rest) => h('div', {}, h('strong', {}, strong), ...rest);
+  const value = (i, k, c) => layouts[i].nodes.get(`${k}:${c}`)?.v ?? 0;
 
-  const tipFor = (el) => {
-    if (el._l) {
-      const l = el._l;
-      const src = value(l.k, l.from);
-      if (l.from === EXHAUSTED) return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), 'Already exhausted'), row(fmt(l.v), ' ballots')];
-      if (l.from === l.to) return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), `${id(l.from)} keeps`), row(fmt(l.v), ' votes into round ', String(l.k + 2))];
-      return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), `${id(l.from)} → ${id(l.to)}`),
-        row(fmt(l.v), ' votes'), h('div', { class: 'muted' }, `${pct(l.v, src)} of ${id(l.from)}’s round-${l.k + 1} votes`)];
+  const tipForBand = (b) => {
+    const l = b.g[cur];
+    if (b.kind === 'sk-stripe') {
+      const what = l.from === l.to ? `stay with ${id(l.from)}` : `${id(l.from)} → ${id(l.to)}`;
+      return [h('div', { class: 'sk-tip-h' }, keyLine(null), states[cur].stripe.label), row(fmt(l.v), ` of them: ${what}`)];
     }
-    const n = el._n;
-    const lines = [h('div', { class: 'sk-tip-h' }, keyLine(n.c), `${fullName(n.c)} · round ${n.k + 1}`), row(fmt(n.v), n.c === EXHAUSTED ? ' ballots' : ' votes')];
-    if (n.c === EXHAUSTED) lines.push(h('div', { class: 'muted' }, `${pct(n.v, T)} of all voters`));
-    else lines.push(h('div', { class: 'muted' }, `${pct(n.v, active(n.k))} of continuing votes`));
-    if (n.elim) lines.push(h('div', { class: 'sk-elim' }, 'Eliminated this round'));
-    if (n.won) lines.push(h('div', { class: 'sk-win' }, 'Winner'));
+    if (l.from === EXHAUSTED) return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), 'Already exhausted'), row(fmt(l.v), ' ballots')];
+    if (l.from === l.to) return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), `${id(l.from)} keeps`), row(fmt(l.v), ' votes into round ', String(l.k + 2))];
+    return [h('div', { class: 'sk-tip-h' }, keyLine(l.from), `${id(l.from)} → ${id(l.to)}`),
+      row(fmt(l.v), ' votes'), h('div', { class: 'muted' }, `${pct(l.v, value(cur, l.k, l.from))} of ${id(l.from)}’s round-${l.k + 1} votes`)];
+  };
+  const tipForNode = (n) => {
+    const g = n.g[cur];
+    const lines = [h('div', { class: 'sk-tip-h' }, keyLine(n.c), `${fullName(n.c)} · round ${n.k + 1}`),
+      row(fmt(g.v), n.c === EXHAUSTED ? ' ballots' : ' votes')];
+    if (n.c === EXHAUSTED) lines.push(h('div', { class: 'muted' }, `${pct(g.v, T)} of all voters`));
+    else {
+      const rd = states[cur].res.rounds[n.k];
+      lines.push(h('div', { class: 'muted' }, `${pct(g.v, rd.continuing.reduce((sum, c) => sum + rd.tallies[c], 0))} of continuing votes`));
+    }
+    if (g.elim) lines.push(h('div', { class: 'sk-elim' }, 'Eliminated this round'));
+    const res = states[cur].res;
+    if (n.k === res.rounds.length - 1 && res.winners.includes(n.c)) lines.push(h('div', { class: 'sk-win' }, 'Winner'));
+    if (multi) {
+      const o = n.g[other(cur)];
+      if (!o || Math.abs(o.v - g.v) > 1e-9) {
+        lines.push(h('div', { class: 'sk-diff' }, `${states[other(cur)].label}: `,
+          o ? fmt(o.v) : n.k >= states[other(cur)].res.rounds.length ? 'no such round' : 'already out'));
+      }
+    }
     return lines;
   };
 
@@ -152,26 +219,34 @@ export function irvSankey(profile, res) {
 
   const highlight = (c) => {
     svg.classList.toggle('focus', c !== null);
-    for (const el of linkEls) el.classList.toggle('on', c !== null && (el._l.from === c || el._l.to === c));
-    for (const el of nodeEls) el.classList.toggle('on', c !== null && el._n.c === c);
+    for (const b of [...links, ...stripes]) {
+      const l = b.g[cur];
+      b.el.classList.toggle('on', c !== null && !!l && (l.from === c || l.to === c));
+    }
+    for (const n of nodes) n.el.classList.toggle('on', c !== null && n.c === c);
   };
 
-  const show = (el, clientX, clientY) => {
-    tip.replaceChildren(...tipFor(el));
+  function hide() { tip.hidden = true; highlight(null); }
+  const showTip = (lines, clientX, clientY) => {
+    tip.replaceChildren(...lines);
     tip.hidden = false;
     place(clientX, clientY);
-    if (el._n) highlight(el._n.c);
-    else { highlight(null); svg.classList.add('focus'); el.classList.add('on'); }
   };
-  const hide = () => { tip.hidden = true; highlight(null); };
 
-  for (const el of [...linkEls, ...nodeEls]) {
-    el.addEventListener('pointermove', (e) => show(el, e.clientX, e.clientY));
-    el.addEventListener('pointerleave', hide);
+  for (const b of [...links, ...stripes]) {
+    b.el.addEventListener('pointermove', (e) => {
+      if (!b.g[cur]) return;
+      showTip(tipForBand(b), e.clientX, e.clientY);
+      highlight(null); svg.classList.add('focus'); b.el.classList.add('on');
+    });
+    b.el.addEventListener('pointerleave', hide);
   }
-  for (const el of nodeEls) {
-    el.addEventListener('focus', () => { const r = el.getBoundingClientRect(); show(el, r.right, r.top); });
-    el.addEventListener('blur', hide);
+  for (const n of nodes) {
+    const on = (cx, cy) => { if (!n.g[cur]) return; showTip(tipForNode(n), cx, cy); highlight(n.c); };
+    n.el.addEventListener('pointermove', (e) => on(e.clientX, e.clientY));
+    n.el.addEventListener('pointerleave', hide);
+    n.el.addEventListener('focus', () => { const r = n.el.getBoundingClientRect(); on(r.right, r.top); });
+    n.el.addEventListener('blur', hide);
   }
 
   // Bands sweep in left to right.
@@ -187,5 +262,48 @@ export function irvSankey(profile, res) {
     requestAnimationFrame(step);
   };
 
-  return { el: wrap, reveal };
+  return { el: wrap, reveal, show };
+
+  // Positions of every bar, band and stripe for one count. Bands leave each source bar in target order and enter
+  // each target bar in source order, so they cross no more than they must.
+  function layout(st, cols, scale) {
+    const { res } = st;
+    const nodes = new Map();
+    cols.forEach((col, k) => {
+      let y = HEAD;
+      for (const c of col) {
+        const v = c === EXHAUSTED ? res.rounds[k].exhausted : res.rounds[k].tallies[c];
+        const hgt = v * scale;
+        const elim = c !== EXHAUSTED && res.rounds[k].eliminated.includes(c);
+        nodes.set(`${k}:${c}`, { c, k, y, h: hgt, v, elim, outY: y, inY: y });
+        y += hgt + GAP;
+      }
+    });
+    const pos = (k, c) => nodes.get(`${k}:${c}`)?.y ?? Infinity;
+    const list = irvFlows(st.profile, res).flatMap((ls, k) => ls.map((l) => ({ ...l, k })));
+    for (const l of [...list].sort((a, b) => a.k - b.k || pos(a.k, a.from) - pos(a.k, b.from) || pos(a.k + 1, a.to) - pos(a.k + 1, b.to))) {
+      const n = nodes.get(`${l.k}:${l.from}`); l.y0 = n.outY; n.outY += l.v * scale;
+    }
+    for (const l of [...list].sort((a, b) => a.k - b.k || pos(a.k + 1, a.to) - pos(a.k + 1, b.to) || pos(a.k, a.from) - pos(a.k, b.from))) {
+      const n = nodes.get(`${l.k + 1}:${l.to}`); l.y1 = n.inY; n.inY += l.v * scale;
+    }
+    for (const l of list) l.t = l.v * scale;
+    const links = new Map(list.map((l) => [`${l.k}:${l.from}>${l.to}`, l]));
+    // The stripe rides along the top edge of each band its ballots are in.
+    const stripes = new Map();
+    if (st.stripe) {
+      irvFlows({ ...st.profile, ballots: st.stripe.ballots }, res).forEach((ls, k) => {
+        for (const l of ls) {
+          const key = `${k}:${l.from}>${l.to}`, host = links.get(key);
+          if (host) stripes.set(key, { ...l, k, y0: host.y0, y1: host.y1, t: l.v * scale });
+        }
+      });
+    }
+    return { nodes, links, stripes };
+  }
+}
+
+// The IRV card's single-count chart.
+export function irvSankey(profile, res) {
+  return sankeyChart([{ profile, res }]);
 }

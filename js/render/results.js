@@ -2,7 +2,7 @@
 import { h, fmt, pct, pctTag, card, bar, jumpTo, setChildren } from './dom.js';
 import { typeLabel } from '../profile.js';
 import { pollGraph } from './graph.js';
-import { irvSankey } from './sankey.js';
+import { irvSankey, sankeyChart } from './sankey.js';
 import { CONDORCET_METHODS } from '../methods/condorcet.js';
 
 const DOC = (anchor, text = 'How this works') => h('a', { class: 'doclink', href: `docs.html#${anchor}`, target: '_blank', rel: 'noopener' }, text, ' ↗');
@@ -279,29 +279,63 @@ function irvTable(profile, res, compare = null) {
   return h('div', { class: 'scroll' }, table);
 }
 
-// The same table with a toggle between two counts (the count as cast and after a change), animating between them.
-// In each view, cells that differ from the other count are highlighted.
-function irvToggleTable(profile, asCast, after) {
-  const views = {
+// Two counts of the election (as cast, and after a monotonicity change), as a table or a Sankey, with a toggle
+// between the counts that animates either view. Table cells and Sankey bars that differ from the other count are
+// highlighted; the Sankey also traces the changed voters' ballots as a gold band. The Sankey is built on first use.
+function irvCompare(profile, asCast, s) {
+  const after = s.after;
+  const counts = {
     cast: { label: 'As cast', model: irvModel(profile, asCast, after, 'after the change'),
       note: 'Highlighted cells are the ones the change alters; hover for the new number.' },
     after: { label: 'After the change', model: irvModel(profile, after, asCast, 'as cast'),
       note: 'Highlighted cells differ from the count as cast; hover for the original number.' },
   };
+  const voters = `${fmt(s.k)} changed ${plural(s.k, 'voter')}`;
+  const flowNote = `The gold band traces the changed ballots (${fmt(s.k)} ${plural(s.k, 'voter')}): as cast, then as changed. Outlined bars differ from the other count; hover for its number.`;
   const table = irvShell(profile, Math.max(asCast.rounds.length, after.rounds.length));
-  const note = h('p', { class: 'small muted' });
-  const buttons = {};
-  const show = (key, animate) => {
-    for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === key));
-    paintIrv(profile, table, views[key].model, animate);
-    note.textContent = views[key].note;
+  const tableNote = h('p', { class: 'small muted' });
+  const tableView = h('div', {}, h('div', { class: 'scroll' }, table), tableNote);
+  const flowView = h('div', { hidden: true });
+  let sankey = null;
+  const state = { view: 'table', count: 'cast' };
+  const btns = { view: {}, count: {} };
+  const press = () => {
+    for (const [group, bs] of Object.entries(btns)) for (const [k, b] of Object.entries(bs)) b.setAttribute('aria-pressed', String(state[group] === k));
   };
-  for (const key of Object.keys(views)) {
-    buttons[key] = h('button', { type: 'button', class: 'seg-btn', onclick: () => show(key, true) }, views[key].label);
+  const setCount = (key, animate) => {
+    state.count = key;
+    press();
+    paintIrv(profile, table, counts[key].model, animate && state.view === 'table');
+    tableNote.textContent = counts[key].note;
+    sankey?.show(key === 'cast' ? 0 : 1, animate && state.view === 'flow');
+  };
+  const setView = (key) => {
+    state.view = key;
+    press();
+    if (key === 'flow' && !sankey) {
+      const stripe = (side) => ({ label: voters, ballots: s.changes.map((c) => ({ count: c.count, tiers: c[side] })) });
+      sankey = sankeyChart([
+        { profile, res: asCast, label: 'As cast', stripe: stripe('from') },
+        { profile: { ...profile, ballots: s.ballots }, res: after, label: 'After the change', stripe: stripe('to') },
+      ]);
+      sankey.show(state.count === 'cast' ? 0 : 1, false);
+      flowView.append(h('div', { class: 'scroll' }, sankey.el), h('p', { class: 'small muted' }, flowNote));
+      sankey.reveal();
+    }
+    tableView.hidden = key !== 'table';
+    flowView.hidden = key !== 'flow';
+  };
+  for (const [key, label] of [['table', 'Table'], ['flow', 'Flow']]) {
+    btns.view[key] = h('button', { type: 'button', class: 'seg-btn', onclick: () => { if (state.view !== key) setView(key); } }, label);
   }
-  show('cast', false);
-  return [h('div', { class: 'seg', role: 'group', 'aria-label': 'Which count to show' }, Object.values(buttons)),
-    h('div', { class: 'scroll' }, table), note];
+  for (const [key, c] of Object.entries(counts)) {
+    btns.count[key] = h('button', { type: 'button', class: 'seg-btn', onclick: () => { if (state.count !== key) setCount(key, true); } }, c.label);
+  }
+  setCount('cast', false);
+  return [h('div', { class: 'seg-row' },
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'How to show the count' }, Object.values(btns.view)),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Which count to show' }, Object.values(btns.count))),
+  tableView, flowView];
 }
 
 // "D, F and G"
@@ -451,7 +485,7 @@ function monoCase(profile, r, s) {
       }))),
     rows.length > MAX_ROWS ? h('p', { class: 'small muted' }, `…and ${rows.length - MAX_ROWS} more ballot groups.`) : null,
     h('p', { class: 'small' }, h('span', { class: 'muted' }, 'After the change: '), irvStory(profile, s.after, r.irv)),
-    h('details', {}, h('summary', {}, 'Round by round, before and after'), irvToggleTable(profile, r.irv, s.after)));
+    h('details', {}, h('summary', {}, 'Round by round, before and after'), irvCompare(profile, r.irv, s)));
 }
 
 export function monotonicityCard(profile, r) {

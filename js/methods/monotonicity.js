@@ -507,7 +507,7 @@ function confirm(profile, base, hit, elimRound, limit) {
     return {
       kind: hit.job.kind, cand: hit.job.target, k: hit.k, newWinner: w, S: hit.S,
       movers: [...new Set(applied.changes.map((c) => c.mover))].sort((a, b) => a - b),
-      changes: applied.changes, after,
+      changes: applied.changes, after, ballots: applied.ballots, // ballots: the whole election after the change
     };
   }
   return null;

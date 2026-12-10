@@ -196,6 +196,15 @@ tr:hover .ballot .bt.mv { box-shadow: 0 0 14px rgba(227, 184, 103, 0.75); }
 .sankey.focus .sk-link { opacity: 0.06; }
 .sankey.focus .sk-link.on { opacity: 0.75; }
 .sankey.focus .sk-node:not(.on) { opacity: 0.45; }
+.sankey .sk-stripe { fill: var(--tie); opacity: 0.9; stroke: transparent; stroke-width: 3; filter: drop-shadow(0 0 3px rgba(227, 184, 103, 0.7)); transition: opacity 0.2s; }
+.sankey.focus .sk-stripe { opacity: 0.25; }
+.sankey.focus .sk-stripe.on { opacity: 1; }
+.sankey .sk-node.diff { stroke: var(--tie); stroke-width: 2; }
+.sankey .absent { pointer-events: none; }
+.sankey .sk-head { transition: opacity 0.4s; }
+.sankey .sk-head.absent { opacity: 0.3; }
+.sk-diff { color: var(--tie); }
+.seg-row { display: flex; flex-wrap: wrap; gap: 0 0.75rem; }
 .sankey .sk-label { font-size: 11.5px; font-family: var(--mono); fill: var(--text); pointer-events: none;
   paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; }
 .sankey .sk-id { font-weight: 600; }
