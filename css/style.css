@@ -134,6 +134,16 @@ label.check input { margin-top: 0.25rem; accent-color: var(--accent); }
 .scroll-y { max-height: 360px; overflow: auto; }
 .tbl td.elim { color: var(--loss); }
 
+/* IRV rounds: share of votes still in play, with a majority tick */
+.tbl.irv td.irvcell { min-width: 5.5rem; }
+.tbl.irv .gain { color: var(--accent); font-size: 0.78em; }
+.tbl.irv td.elim .gain { color: inherit; }
+.irvbar { position: relative; height: 4px; margin-top: 4px; background: var(--surface-2); border-radius: 2px; }
+.irvbar > span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; opacity: 0.75; }
+.irvbar::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
+.tbl.irv tr.winrow .irvbar > span { background: var(--win); opacity: 0.9; }
+.tbl.irv td.elim .irvbar > span { background: var(--loss); }
+
 .matrix { width: auto; }
 .matrix th, .matrix td { text-align: center; min-width: 3.8rem; }
 .matrix td.win { background: var(--win-soft); color: var(--win); }
