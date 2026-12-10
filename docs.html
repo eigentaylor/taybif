@@ -165,8 +165,9 @@
     <p>The card lists every case it found, fewest voters first. In each changed ballot the moved candidate glows where it
       lands and is outlined where it was. In “moved up past” cases the losing candidate being passed is underlined, and a
       choice bumped off by the rank limit is struck through. Eliminations that happen at a different point than in the
-      actual count are highlighted. The rounds table after the change highlights every tally that differs from the
-      same round as cast.</p>
+      actual count are highlighted. Under each case, the round-by-round table switches between the count as cast and
+      the count after the change: rows slide to their new order, tallies count to their new values and the bars
+      resize, and in either view the tallies that differ from the other count are highlighted.</p>
     <p><strong>Rank limit.</strong> Many elections cap how many candidates a ballot may rank. If no ballot in the file ranks
       more than <em>r</em> of the <em>n</em> candidates (<em>r</em> &lt; <em>n</em>), the check treats <em>r</em> as the
       limit: a changed ballot ranks at most <em>r</em> candidates, and a candidate added to a full ballot bumps its last

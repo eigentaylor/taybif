@@ -161,34 +161,146 @@ const sameSet = (x, y) => x.length === y.length && x.every((i) => y.includes(i))
 // Round-by-round IRV table for an irv() result. Each cell shows the tally, what it gained from the previous
 // round's eliminations, and a bar of its share of the votes still in play (the tick marks a majority).
 // compare: another irv() result; cells that differ from its round with the same candidates left are marked.
-function irvTable(profile, res, compare = null) {
-  const N = names(profile);
-  const T = profile.total;
+// compareLabel names that count in the hover text ("as cast: 12").
+//
+// The table is built once with a row per candidate and a cell per round, then painted from a model, so it can be
+// repainted with another count: rows slide to their new order, numbers count to their new values and bars resize.
+function irvModel(profile, res, compare = null, compareLabel = 'as cast') {
   const { rounds, winners } = res;
-  const out = (i) => { const r = rounds.findIndex((x) => elimIn(x, i)); return r === -1 ? 1e9 : r; };
-  const order = [...Array(profile.n).keys()].sort((a, b) => out(b) - out(a) || rounds[0].tallies[b] - rounds[0].tallies[a]);
+  // Rows: last eliminated first (survivors on top), then by votes in the last round each appeared in.
+  const out = (i) => { const r = rounds.findIndex((x) => elimIn(x, i)); return r === -1 ? rounds.length - 1 : r; };
+  const lastVotes = (i) => rounds[out(i)].tallies[i] + (winners.includes(i) ? 1e9 : 0);
+  const order = [...Array(profile.n).keys()].sort((a, b) => out(b) - out(a) || lastVotes(b) - lastVotes(a) || a - b);
   const twin = (rd) => compare?.rounds.find((x) => sameSet(x.continuing, rd.continuing)) ?? null;
-  const gain = (k, v) => (k > 0 && v > 1e-9 ? h('span', { class: 'gain', title: 'Gained from the previous round' }, ` +${fmt(v)}`) : null);
-  return h('div', { class: 'scroll' },
-    h('table', { class: 'tbl irv' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Candidate'), rounds.map((rd, k) => h('th', { class: 'num' }, `Round ${k + 1}`)))),
-      h('tbody', {},
-        order.map((i) => h('tr', { 'data-cand': i, class: winners.includes(i) ? 'winrow' : '' }, h('th', {}, N.chip(i, winners.includes(i) ? 'win' : '')),
-          rounds.map((rd, k) => {
-            if (!rd.continuing.includes(i)) return h('td', { class: 'num muted' }, '');
-            const elim = elimIn(rd, i);
-            const v = rd.tallies[i];
-            const active = rd.continuing.reduce((s, c) => s + rd.tallies[c], 0);
-            const tw = twin(rd);
-            const diff = tw && Math.abs(tw.tallies[i] - v) > 1e-9;
-            const title = `${pct(v, active)} of continuing votes${diff ? ` · as cast: ${fmt(tw.tallies[i])}` : ''}`;
-            return h('td', { class: `num irvcell ${elim ? 'elim' : ''} ${diff ? 'diff' : ''}`, title },
-              fmt(v), elim ? ' ✕' : '', gain(k, v - (rounds[k - 1]?.tallies[i] ?? v)), pctTag(v, T, true),
-              h('div', { class: 'irvbar' }, h('span', { style: `width:${active > 0 ? (100 * v) / active : 0}%` })));
-          }))),
-        h('tr', { class: 'muted' }, h('th', {}, 'Exhausted'),
-          rounds.map((rd, k) => h('td', { class: 'num' }, fmt(rd.exhausted), gain(k, rd.exhausted - (rounds[k - 1]?.exhausted ?? 0)),
-            pctTag(rd.exhausted, T, true)))))));
+  const cells = order.map((i) => rounds.map((rd, k) => {
+    if (!rd.continuing.includes(i)) return null;
+    const v = rd.tallies[i];
+    const active = rd.continuing.reduce((s, c) => s + rd.tallies[c], 0);
+    const tw = twin(rd);
+    const diff = !!tw && Math.abs(tw.tallies[i] - v) > 1e-9;
+    return {
+      v, elim: elimIn(rd, i), gain: k > 0 ? v - rounds[k - 1].tallies[i] : 0, share: active > 0 ? (100 * v) / active : 0, diff,
+      title: `${pct(v, active)} of continuing votes${diff ? ` · ${compareLabel}: ${fmt(tw.tallies[i])}` : ''}`,
+    };
+  }));
+  const exhausted = rounds.map((rd, k) => ({ v: rd.exhausted, gain: k > 0 ? rd.exhausted - rounds[k - 1].exhausted : 0 }));
+  return { order, cells, exhausted, winners, nRounds: rounds.length };
+}
+
+// Count a number from its shown value to v. Fractional tallies (weighted ballots) tween at two decimals.
+function tweenNum(el, v, animate) {
+  const from = Number(el.dataset.v ?? v);
+  el.dataset.v = v;
+  cancelAnimationFrame(Number(el.dataset.raf ?? 0));
+  if (!animate || from === v) { el.textContent = fmt(v); return; }
+  const whole = Number.isInteger(v) && Number.isInteger(from);
+  const t0 = performance.now(), dur = 1000;
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / dur), e = 1 - (1 - p) ** 3;
+    const x = from + (v - from) * e;
+    el.textContent = fmt(p === 1 ? v : whole ? Math.round(x) : Math.round(x * 100) / 100);
+    if (p < 1) el.dataset.raf = requestAnimationFrame(step);
+  };
+  el.dataset.raf = requestAnimationFrame(step);
+}
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Build an empty IRV table with nRounds columns; paintIrv fills it.
+function irvShell(profile, nRounds) {
+  const N = names(profile);
+  const cell = () => h('td', { class: 'num irvcell' },
+    h('span', { class: 'iv' }), h('span', { class: 'ix' }, ' ✕'), h('span', { class: 'gain', title: 'Gained from the previous round' }),
+    h('span', { class: 'pct block' }), h('div', { class: 'irvbar' }, h('span', {})));
+  const rounds = [...Array(nRounds).keys()];
+  return h('table', { class: 'tbl irv' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Candidate'), rounds.map((k) => h('th', { class: 'num' }, `Round ${k + 1}`)))),
+    h('tbody', {},
+      [...Array(profile.n).keys()].map((i) => h('tr', { 'data-cand': i }, h('th', {}, N.chip(i)), rounds.map(cell))),
+      h('tr', { class: 'muted exh' }, h('th', {}, 'Exhausted'),
+        rounds.map(() => h('td', { class: 'num' }, h('span', { class: 'iv' }), h('span', { class: 'gain' }), h('span', { class: 'pct block' }))))));
+}
+
+function paintIrv(profile, table, m, animate = false) {
+  const T = profile.total;
+  animate = animate && !reducedMotion();
+  const tbody = table.tBodies[0];
+  const rows = new Map([...tbody.rows].filter((tr) => tr.dataset.cand !== undefined).map((tr) => [Number(tr.dataset.cand), tr]));
+  const exh = tbody.querySelector('tr.exh');
+  const before = animate ? new Map([...rows].map(([i, tr]) => [i, tr.getBoundingClientRect().top])) : null;
+  [...table.tHead.rows[0].cells].slice(1).forEach((th, k) => th.classList.toggle('gone', k >= m.nRounds));
+  const gainText = (g) => (g > 1e-9 ? ` +${fmt(g)}` : '');
+  m.order.forEach((i, r) => {
+    const tr = rows.get(i);
+    const won = m.winners.includes(i);
+    tr.classList.toggle('winrow', won);
+    tr.cells[0].firstChild.classList.toggle('win', won);
+    [...tr.cells].slice(1).forEach((td, k) => {
+      const c = m.cells[r][k] ?? null;
+      td.classList.toggle('gone', !c);
+      td.classList.toggle('elim', !!c?.elim);
+      td.classList.toggle('diff', !!c?.diff);
+      td.title = c ? c.title : '';
+      const [iv, ix, gain, pctEl, barEl] = td.children;
+      if (c) {
+        tweenNum(iv, c.v, animate && !td.dataset.empty);
+        gain.textContent = gainText(c.gain);
+        pctEl.textContent = pct(c.v, T);
+      }
+      ix.hidden = !c?.elim;
+      barEl.firstChild.style.width = `${c ? c.share : 0}%`;
+      td.dataset.empty = c ? '' : '1';
+    });
+    tbody.insertBefore(tr, exh);
+  });
+  [...exh.cells].slice(1).forEach((td, k) => {
+    const e = m.exhausted[k];
+    td.classList.toggle('gone', !e);
+    const [iv, gain, pctEl] = td.children;
+    if (e) { tweenNum(iv, e.v, animate); gain.textContent = gainText(e.gain); pctEl.textContent = pct(e.v, T); }
+  });
+  if (!before) return;
+  // FLIP: start each moved row where it was, then let it slide to its new place.
+  for (const [i, tr] of rows) {
+    const dy = before.get(i) - tr.getBoundingClientRect().top;
+    if (Math.abs(dy) < 1) continue;
+    tr.style.transition = 'none';
+    tr.style.transform = `translateY(${dy}px)`;
+    void tr.offsetHeight;
+    tr.style.transition = '';
+    tr.style.transform = '';
+  }
+}
+
+function irvTable(profile, res, compare = null) {
+  const table = irvShell(profile, res.rounds.length);
+  paintIrv(profile, table, irvModel(profile, res, compare));
+  return h('div', { class: 'scroll' }, table);
+}
+
+// The same table with a toggle between two counts (the count as cast and after a change), animating between them.
+// In each view, cells that differ from the other count are highlighted.
+function irvToggleTable(profile, asCast, after) {
+  const views = {
+    cast: { label: 'As cast', model: irvModel(profile, asCast, after, 'after the change'),
+      note: 'Highlighted cells are the ones the change alters; hover for the new number.' },
+    after: { label: 'After the change', model: irvModel(profile, after, asCast, 'as cast'),
+      note: 'Highlighted cells differ from the count as cast; hover for the original number.' },
+  };
+  const table = irvShell(profile, Math.max(asCast.rounds.length, after.rounds.length));
+  const note = h('p', { class: 'small muted' });
+  const buttons = {};
+  const show = (key, animate) => {
+    for (const [k, b] of Object.entries(buttons)) b.setAttribute('aria-pressed', String(k === key));
+    paintIrv(profile, table, views[key].model, animate);
+    note.textContent = views[key].note;
+  };
+  for (const key of Object.keys(views)) {
+    buttons[key] = h('button', { type: 'button', class: 'seg-btn', onclick: () => show(key, true) }, views[key].label);
+  }
+  show('cast', false);
+  return [h('div', { class: 'seg', role: 'group', 'aria-label': 'Which count to show' }, Object.values(buttons)),
+    h('div', { class: 'scroll' }, table), note];
 }
 
 // "D, F and G"
@@ -313,8 +425,7 @@ function monoCase(profile, r, s) {
       }))),
     rows.length > MAX_ROWS ? h('p', { class: 'small muted' }, `…and ${rows.length - MAX_ROWS} more ballot groups.`) : null,
     h('p', { class: 'small' }, h('span', { class: 'muted' }, 'After the change: '), irvStory(profile, s.after, r.irv)),
-    h('details', {}, h('summary', {}, 'Rounds after the change'), irvTable(profile, s.after, r.irv),
-      h('p', { class: 'small muted' }, 'Highlighted cells differ from the count as cast; hover for the original number.')));
+    h('details', {}, h('summary', {}, 'Round by round, before and after'), irvToggleTable(profile, r.irv, s.after)));
 }
 
 export function monotonicityCard(profile, r) {

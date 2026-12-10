@@ -169,6 +169,19 @@ tr:hover .ballot .bt.mv { box-shadow: 0 0 14px rgba(227, 184, 103, 0.75); }
 .tbl.irv tr.winrow .irvbar > span { background: var(--win); opacity: 0.9; }
 .tbl.irv td.elim .irvbar > span { background: var(--loss); }
 .tbl.irv td.diff { background: var(--tie-soft); box-shadow: inset 0 0 0 1px rgba(227, 184, 103, 0.35); }
+/* Repainting between counts: rows slide (FLIP, set in JS), bars resize, tints and blanks fade. */
+.tbl.irv tbody tr { transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.tbl.irv td { transition: background-color 0.6s, box-shadow 0.6s, color 0.6s; }
+.irvbar > span { transition: width 1s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.6s; }
+.tbl.irv td > *, .tbl.irv th { transition: opacity 0.5s; }
+.tbl.irv td.gone > * { opacity: 0; }
+.tbl.irv th.gone { opacity: 0.3; }
+.seg { display: inline-flex; margin: 0.6rem 0 0.5rem; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.seg-btn { background: var(--surface-2); color: var(--muted); border: 0; padding: 0.34rem 0.75rem; font: inherit; font-size: 0.85rem; cursor: pointer; transition: background-color 0.25s, color 0.25s; }
+.seg-btn + .seg-btn { border-left: 1px solid var(--border); }
+.seg-btn:hover { color: var(--text); }
+.seg-btn[aria-pressed="true"] { background: rgba(122, 162, 247, 0.18); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .matrix { width: auto; }
 .matrix th, .matrix td { text-align: center; min-width: 3.8rem; }
@@ -281,6 +294,7 @@ details[open] summary { margin-bottom: 0.4rem; }
 @media (prefers-reduced-motion: reduce) {
   .poll-bars .bar-fill, .chip, .pref .pc, .pref .sep, .poll-detail .tbl tr > td { transition: none; }
   .ballot .bt.mv { animation: none; }
+  .tbl.irv tbody tr, .tbl.irv td, .tbl.irv td > *, .tbl.irv th, .irvbar > span, .seg-btn { transition: none; }
 }
 
 /* ---------- docs page ---------- */
