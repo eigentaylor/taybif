@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseABIF } from '../js/abif.js';
 import { buildProfile } from '../js/profile.js';
-import { plurality, irv, borda } from '../js/methods/simple.js';
+import { plurality, irv, irvOutcomes, batchGroup, borda } from '../js/methods/simple.js';
 import { pairwise, condorcetWinner, condorcetLoser, rankedPairs, schulze, minimax, copeland } from '../js/methods/condorcet.js';
 import { analyzeCSP, cspBallot, leaderBallot, pollAssumptionBallot, DEFAULT_SETTINGS } from '../js/approval.js';
 import { pollDynamics, nextPolls, STRATEGIES } from '../js/leader.js';
@@ -118,11 +118,31 @@ test('ties and truncation: Borda gives unlisted 0, ties half', () => {
   assert.deepEqual([s[idx('A')], s[idx('B')], s[idx('C')], s[idx('D')]], [3, 1.5, 1.5, 0]);
 });
 
+test('IRV batch elimination: hopeless candidates go out together, same winner', () => {
+  const { profile, ids } = load(ex('sass'));
+  const b = irv(profile), q = irv(profile, { batch: false });
+  assert.deepEqual(ids(b.rounds[0].eliminated), ['D', 'F', 'G']); // 1 + 1 + 1 < 4
+  assert.ok(b.rounds[0].batch && !b.tieBreakUsed);
+  assert.ok(q.tieBreakUsed && q.rounds.length === b.rounds.length + 2);
+  for (const e of EXAMPLES) {
+    const p = load(e.abif).profile;
+    assert.deepEqual(irv(p).winners, irv(p, { batch: false }).winners, e.id);
+  }
+  assert.deepEqual(batchGroup([1, 2, 4, 10], [0, 1, 2, 3]), [0, 1, 2]); // the largest group: 1+2+4 = 7 < 10
+  assert.deepEqual(batchGroup([1, 2, 4, 6], [0, 1, 2, 3]), [0, 1]); // 1+2 < 4, but 7 is not below 6
+  assert.equal(batchGroup([1, 2, 3, 5], [0, 1, 2, 3]), null); // 1+2 = 3 is not fewer than 3, nor 6 than 5
+});
+
+test('IRV outcomes over every tie-break', () => {
+  assert.deepEqual(load(ex('bs7')).ids(irvOutcomes(load(ex('bs7')).profile)), ['a', 'b', 'c']);
+  assert.deepEqual(load(ex('sass')).ids(irvOutcomes(load(ex('sass')).profile, { batch: false })), ['C']);
+});
+
 test('IRV splits tied preferences and exhausts truncated ballots', () => {
   const { profile, ids } = load('=A:[A]\n=B:[B]\n=C:[C]\n4:A\n3:B=C\n2:C>B\n');
   const r = irv(profile);
   assert.deepEqual(r.rounds[0].tallies, [4, 1.5, 3.5]);
-  assert.deepEqual(ids([r.rounds[0].eliminated]), ['B']);
+  assert.deepEqual(ids(r.rounds[0].eliminated), ['B']);
   assert.deepEqual(ids(r.winners), ['C']); // C: 3.5+1.5 = 5 > 4
 });
 

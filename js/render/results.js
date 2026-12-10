@@ -154,15 +154,32 @@ export function condorcetCard(profile, r) {
 }
 
 // ---------- IRV ----------
+const elimIn = (rd, i) => rd.eliminated.includes(i);
+
+// "D, F and G"
+const andList = (items) => items.map((x, k) => [k ? (k === items.length - 1 ? ' and ' : ', ') : '', x]);
+
 export function irvCard(profile, r) {
   const N = names(profile);
   const T = profile.total;
-  const { rounds, winners, tieBreakUsed } = r.irv;
+  const { rounds, winners, tieBreakUsed, batch } = r.irv;
+  const batchNote = (rd, k) => {
+    const sum = rd.eliminated.reduce((s, i) => s + rd.tallies[i], 0);
+    const rest = rd.continuing.filter((i) => !elimIn(rd, i));
+    const low = Math.min(...rest.map((i) => rd.tallies[i]));
+    const next = rest.filter((i) => rd.tallies[i] <= low + 1e-9);
+    return h('p', { class: 'small muted' }, `Round ${k + 1}: `, andList(rd.eliminated.map((i) => N.chip(i))),
+      ` were eliminated together. Their ${fmt(sum)} votes combined are fewer than the next-lowest total, `,
+      next.length === 1 ? [N.chip(next[0]), `’s ${fmt(low)}`] : [`${fmt(low)} each for `, andList(next.map((i) => N.chip(i)))],
+      ', so none of them could catch up.');
+  };
   const order = [...Array(profile.n).keys()].sort((a, b) => {
-    const ea = rounds.findIndex((x) => x.eliminated === a), eb = rounds.findIndex((x) => x.eliminated === b);
+    const ea = rounds.findIndex((x) => elimIn(x, a)), eb = rounds.findIndex((x) => elimIn(x, b));
     return (eb === -1 ? 1e9 : eb) - (ea === -1 ? 1e9 : ea) || rounds[0].tallies[b] - rounds[0].tallies[a];
   });
-  return card('irv', 'Instant-runoff voting', 'Lowest candidate is eliminated each round; ballots transfer to their next listed preference.',
+  return card('irv', 'Instant-runoff voting',
+    batch ? 'The lowest candidate is eliminated each round (several at once when even together they can’t catch up); ballots transfer to their next listed preference.'
+      : 'Lowest candidate is eliminated each round; ballots transfer to their next listed preference.',
     h('div', { class: 'scroll' },
       h('table', { class: 'tbl irv' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Candidate'), rounds.map((_, k) => h('th', { class: 'num' }, `Round ${k + 1}`)))),
@@ -170,13 +187,14 @@ export function irvCard(profile, r) {
           order.map((i) => h('tr', { 'data-cand': i }, h('th', {}, N.chip(i, winners.includes(i) ? 'win' : '')),
             rounds.map((rd) => {
               if (!rd.continuing.includes(i)) return h('td', { class: 'num muted' }, '');
-              const elim = rd.eliminated === i;
+              const elim = elimIn(rd, i);
               const active = rd.continuing.reduce((s, c) => s + rd.tallies[c], 0);
               return h('td', { class: `num ${elim ? 'elim' : ''}`, title: `${pct(rd.tallies[i], active)} of continuing votes` },
                 fmt(rd.tallies[i]), elim ? ' ✕' : '', pctTag(rd.tallies[i], T, true));
             }))),
           h('tr', { class: 'muted' }, h('th', {}, 'Exhausted'),
             rounds.map((rd) => h('td', { class: 'num' }, fmt(rd.exhausted), pctTag(rd.exhausted, T, true))))))),
+    rounds.map((rd, k) => (rd.batch ? batchNote(rd, k) : null)),
     h('p', { class: 'small muted' }, `Percentages are of all ${fmt(T)} voters, so exhausted ballots stay in the denominator. `,
       'Hover a cell for its share of continuing votes, which is what decides a majority.'),
     tieBreakUsed ? h('p', { class: 'note' }, 'An elimination tie occurred; it was broken by earlier-round tallies, then by candidate file order.') : null,

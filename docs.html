@@ -129,6 +129,12 @@
       still in the race holds several tied candidates, the ballot is split equally among them. A candidate with more than
       half of the votes still in play wins. Otherwise the candidate with the fewest votes is eliminated. When two remain,
       the one with more votes wins.</p>
+    <p><strong>Batch elimination.</strong> If several of the lowest candidates together have fewer votes than the next
+      candidate up, none of them can catch up, even if they got each other's votes. All of them are eliminated in the
+      same round (the largest such group). This is a common rule in real counts. It always picks the same winner as
+      eliminating them one at a time, but it skips needless rounds and needs no tie-break among them. In the Sass example,
+      D, F and G have 1 vote each and the next candidates have 4, so all three go out at once instead of being separated
+      by a tie-break. A sidebar setting turns this off.</p>
     <p><strong>Elimination ties</strong> are broken by looking back at earlier rounds, from the most recent: the tied
       candidate with fewer votes in an earlier round is eliminated. If they are tied in every round, the candidate listed
       later in the file is eliminated. The card notes when a tie-break was used.</p>

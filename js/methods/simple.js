@@ -39,8 +39,12 @@ export function borda(profile) {
 // Instant-runoff voting.
 // Each ballot counts for its highest listed tier among continuing candidates (split equally if tied);
 // a ballot with no listed continuing candidate is exhausted (unlisted is not the same as ranked).
+// Batch elimination (on by default): the largest group of lowest candidates whose combined votes are fewer than
+// the next candidate's is eliminated at once. None of them could catch up, so the winner is the same as
+// eliminating them one by one, but no tie-break among them is needed.
 // Elimination ties: lowest tally in the most recent earlier round that separates them, then last in file order.
-export function irv(profile) {
+// round.eliminated lists the candidates eliminated that round (empty in the last round).
+export function irv(profile, { batch = true } = {}) {
   const { n } = profile;
   const continuing = new Set([...Array(n).keys()]);
   const rounds = [];
@@ -60,17 +64,25 @@ export function irv(profile) {
     }
     const live = [...continuing];
     const active = live.reduce((s, i) => s + t[i], 0);
-    const round = { tallies: t, exhausted, continuing: live, eliminated: null };
+    const round = { tallies: t, exhausted, continuing: live, eliminated: [] };
     rounds.push(round);
 
     const leaders = argmaxSet(t, live);
     if (live.length === 1 || (leaders.length === 1 && t[leaders[0]] > active / 2 + EPS)) { winners = leaders; break; }
     if (live.length === 2) { winners = leaders; break; }
 
+    const group = batch ? batchGroup(t, live) : null;
+    if (group) {
+      round.eliminated = group;
+      round.batch = true;
+      group.forEach((i) => continuing.delete(i));
+      continue;
+    }
     const minV = Math.min(...live.map((i) => t[i]));
     let losers = live.filter((i) => t[i] <= minV + EPS);
     if (losers.length > 1) {
       tieBreakUsed = true;
+      round.tied = [...losers];
       for (let r = rounds.length - 2; r >= 0 && losers.length > 1; r--) {
         const rt = rounds[r].tallies;
         const m = Math.min(...losers.map((i) => rt[i]));
@@ -78,8 +90,59 @@ export function irv(profile) {
       }
       if (losers.length > 1) losers = [Math.max(...losers)];
     }
-    round.eliminated = losers[0];
+    round.eliminated = [losers[0]];
     continuing.delete(losers[0]);
   }
-  return { rounds, winners, tieBreakUsed };
+  return { rounds, winners, tieBreakUsed, batch };
+}
+
+// Every winner IRV could produce under some way of breaking its elimination ties (same batch rule as irv).
+// Returns sorted candidate indices; a two-way final tie gives both. null if there are too many ties to follow.
+export function irvOutcomes(profile, { batch = true } = {}) {
+  const memo = new Map();
+  let states = 0;
+  const from = (live) => {
+    const key = live.join(',');
+    if (memo.has(key)) return memo.get(key);
+    if (++states > 5000) return null;
+    const S = new Set(live);
+    const t = new Array(profile.n).fill(0);
+    for (const b of profile.ballots) {
+      for (const tier of b.tiers) {
+        const l = tier.filter((i) => S.has(i));
+        if (l.length) { l.forEach((i) => (t[i] += b.count / l.length)); break; }
+      }
+    }
+    const active = live.reduce((s, i) => s + t[i], 0);
+    const leaders = argmaxSet(t, live);
+    let res;
+    if (live.length === 1 || (leaders.length === 1 && t[leaders[0]] > active / 2 + EPS) || live.length === 2) res = new Set(leaders);
+    else {
+      const group = batch ? batchGroup(t, live) : null;
+      const minV = Math.min(...live.map((i) => t[i]));
+      const outs = group ? [group] : live.filter((i) => t[i] <= minV + EPS).map((i) => [i]);
+      res = new Set();
+      for (const out of outs) {
+        const r = from(live.filter((i) => !out.includes(i)));
+        if (!r) return null;
+        r.forEach((w) => res.add(w));
+      }
+    }
+    memo.set(key, res);
+    return res;
+  };
+  const r = from([...Array(profile.n).keys()]);
+  return r ? [...r].sort((a, b) => a - b) : null;
+}
+
+// The largest group (two or more) of lowest candidates whose combined tally is below every other candidate's,
+// in file order; null if there is none. Never everyone but one: that one would already have a majority.
+export function batchGroup(t, live) {
+  const order = [...live].sort((a, b) => t[a] - t[b] || b - a);
+  let sum = 0, best = 0;
+  for (let j = 1; j < order.length; j++) {
+    sum += t[order[j - 1]];
+    if (sum < t[order[j]] - EPS) best = j;
+  }
+  return best >= 2 ? order.slice(0, best).sort((a, b) => a - b) : null;
 }

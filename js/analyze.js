@@ -6,7 +6,7 @@ import { pairwise, condorcetWinner, condorcetLoser, smithSet, CONDORCET_METHODS 
 import { analyzeCSP } from './approval.js';
 import { pollDynamics, STRATEGIES } from './leader.js';
 
-export const DEFAULTS = { condorcet: 'rp', sincerity: 'brams', leaderTie: 'approve', admissible: true };
+export const DEFAULTS = { condorcet: 'rp', sincerity: 'brams', leaderTie: 'approve', admissible: true, batchElim: true };
 
 export function analyze(text, settings = DEFAULTS) {
   const parsed = parseABIF(text);
@@ -20,7 +20,7 @@ export function analyze(text, settings = DEFAULTS) {
     cl: condorcetLoser(P),
     smith: smithSet(P),
     cond: (CONDORCET_METHODS[settings.condorcet] ?? CONDORCET_METHODS.rp).run(P),
-    irv: irv(profile),
+    irv: irv(profile, { batch: settings.batchElim ?? DEFAULTS.batchElim }),
     plur: plurality(profile),
     borda: borda(profile),
     csp: analyzeCSP(profile, settings),
