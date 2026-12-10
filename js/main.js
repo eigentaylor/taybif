@@ -1,5 +1,6 @@
 import { analyze, DEFAULTS } from './analyze.js';
 import { EXAMPLES } from './examples.js';
+import { exampleHash, parseExampleHash } from './hash.js';
 import { h } from './render/dom.js';
 import * as R from './render/results.js';
 
@@ -84,10 +85,19 @@ let timer = null;
 const schedule = () => { clearTimeout(timer); timer = setTimeout(run, 250); };
 
 // ---------- examples, files, sharing ----------
+// While the input is an unedited example, the address bar shows its short tag (#sass, plus any non-default
+// settings); once the text is edited the tag is dropped. A long #s= link stays until the next share.
+const currentExample = () => EXAMPLES.find((e) => e.abif === input.value);
+function syncHash() {
+  const ex = currentExample();
+  if (ex) history.replaceState(null, '', exampleHash(ex.id, readSettings()));
+  else if (location.hash && !location.hash.startsWith('#s=')) history.replaceState(null, '', location.pathname + location.search);
+}
+
 for (const ex of EXAMPLES) exampleSel.append(h('option', { value: ex.id }, ex.label));
 exampleSel.addEventListener('change', () => {
   const ex = EXAMPLES.find((e) => e.id === exampleSel.value);
-  if (ex) { input.value = ex.abif; run(); }
+  if (ex) { input.value = ex.abif; syncHash(); run(); }
   exampleSel.value = '';
 });
 
@@ -96,6 +106,7 @@ $('#file').addEventListener('change', async (e) => {
   if (!f) return;
   input.value = await f.text();
   e.target.value = '';
+  syncHash();
   run();
 });
 
@@ -115,28 +126,45 @@ const b64encode = (str) => {
 const b64decode = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)));
 
 $('#share').addEventListener('click', async () => {
-  const payload = b64encode(JSON.stringify({ abif: input.value, settings: readSettings() }));
-  const url = `${location.origin}${location.pathname}#s=${payload}`;
-  history.replaceState(null, '', `#s=${payload}`);
+  const ex = currentExample();
+  const hash = ex ? exampleHash(ex.id, readSettings())
+    : `#s=${b64encode(JSON.stringify({ abif: input.value, settings: readSettings() }))}`;
+  const url = `${location.origin}${location.pathname}${hash}`;
+  history.replaceState(null, '', hash);
   const btn = $('#share');
   try { await navigator.clipboard.writeText(url); btn.textContent = 'Link copied ✓'; }
   catch { btn.textContent = 'Link in address bar ✓'; }
   setTimeout(() => (btn.textContent = 'Copy share link'), 2000);
 });
 
+// A select keeps its value only if it names one of its options; anything else falls back to the default.
+const validSettings = (s) => Object.fromEntries(Object.entries(s).map(([k, v]) => {
+  const c = controls[k];
+  return [k, c?.tagName === 'SELECT' && ![...c.options].some((o) => o.value === v) ? DEFAULTS[k] : v];
+}));
+
 function loadFromHash() {
   const m = location.hash.match(/^#s=([\w-]+)/);
-  if (!m) return false;
-  try {
-    const { abif, settings } = JSON.parse(b64decode(m[1]));
-    input.value = abif ?? '';
-    writeSettings({ ...DEFAULTS, ...settings });
-    return true;
-  } catch { return false; }
+  if (m) {
+    try {
+      const { abif, settings } = JSON.parse(b64decode(m[1]));
+      input.value = abif ?? '';
+      writeSettings(validSettings({ ...DEFAULTS, ...settings }));
+      return true;
+    } catch { return false; }
+  }
+  const { id, settings } = parseExampleHash(location.hash);
+  const ex = EXAMPLES.find((e) => e.id === id);
+  if (!ex) return false;
+  input.value = ex.abif;
+  writeSettings(validSettings(settings));
+  return true;
 }
 
-input.addEventListener('input', schedule);
-Object.values(controls).forEach((c) => c.addEventListener('change', run));
+input.addEventListener('input', () => { syncHash(); schedule(); });
+Object.values(controls).forEach((c) => c.addEventListener('change', () => { syncHash(); run(); }));
+// A link pasted into this tab only changes the hash, which does not reload the page.
+window.addEventListener('hashchange', () => { if (loadFromHash()) run(); });
 
 // ---------- start ----------
 writeSettings(DEFAULTS);
