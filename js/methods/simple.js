@@ -96,6 +96,48 @@ export function irv(profile, { batch = true } = {}) {
   return { rounds, winners, tieBreakUsed, batch };
 }
 
+// Where each ballot's vote goes between consecutive rounds of an irv() result, for a Sankey diagram.
+// flows[k] lists { from, to, v } for round k → k+1; from/to are candidate indexes or EXHAUSTED.
+// A ballot split over a tied tier keeps each surviving share where it was; only the shares held by eliminated
+// candidates move, spread over the ballot's new holders in proportion to what each gains (or to Exhausted).
+export const EXHAUSTED = -1;
+export function irvFlows(profile, res) {
+  const holders = (b, live) => {
+    for (const tier of b.tiers) {
+      const t = tier.filter((i) => live.has(i));
+      if (t.length) return new Map(t.map((i) => [i, 1 / t.length]));
+    }
+    return new Map([[EXHAUSTED, 1]]);
+  };
+  const flows = [];
+  for (let k = 0; k + 1 < res.rounds.length; k++) {
+    const now = new Set(res.rounds[k].continuing), next = new Set(res.rounds[k + 1].continuing);
+    const acc = new Map();
+    const add = (from, to, v) => {
+      if (v <= EPS) return;
+      const key = `${from}>${to}`;
+      const f = acc.get(key);
+      if (f) f.v += v; else acc.set(key, { from, to, v });
+    };
+    for (const b of profile.ballots) {
+      const p = holders(b, now), q = holders(b, next);
+      let moving = 0;
+      for (const [c, x] of p) {
+        if (c === EXHAUSTED || next.has(c)) add(c, c, x * b.count); else moving += x;
+      }
+      if (moving <= EPS) continue;
+      // What each new holder gains; survivors only ever gain (their tier shrank or is new to the ballot).
+      const gains = [...q].map(([c, y]) => [c, y - (p.get(c) ?? 0)]).filter(([, g]) => g > EPS);
+      for (const [from, x] of p) {
+        if (from === EXHAUSTED || next.has(from)) continue;
+        for (const [to, g] of gains) add(from, to, (x / moving) * g * b.count);
+      }
+    }
+    flows.push([...acc.values()]);
+  }
+  return flows;
+}
+
 // Every winner IRV could produce under some way of breaking its elimination ties (same batch rule as irv).
 // Returns sorted candidate indices; a two-way final tie gives both. null if there are too many ties to follow.
 export function irvOutcomes(profile, { batch = true } = {}) {

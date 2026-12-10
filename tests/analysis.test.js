@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseABIF } from '../js/abif.js';
 import { buildProfile } from '../js/profile.js';
-import { plurality, irv, irvOutcomes, batchGroup, borda } from '../js/methods/simple.js';
+import { plurality, irv, irvOutcomes, irvFlows, EXHAUSTED, batchGroup, borda } from '../js/methods/simple.js';
 import { pairwise, condorcetWinner, condorcetLoser, rankedPairs, schulze, minimax, copeland } from '../js/methods/condorcet.js';
 import { analyzeCSP, cspBallot, leaderBallot, pollAssumptionBallot, DEFAULT_SETTINGS } from '../js/approval.js';
 import { pollDynamics, nextPolls, STRATEGIES } from '../js/leader.js';
@@ -146,6 +146,39 @@ test('IRV splits tied preferences and exhausts truncated ballots', () => {
   assert.deepEqual(r.rounds[0].tallies, [4, 1.5, 3.5]);
   assert.deepEqual(ids(r.rounds[0].eliminated), ['B']);
   assert.deepEqual(ids(r.winners), ['C']); // C: 3.5+1.5 = 5 > 4
+});
+
+test('IRV flows add up to each round\'s tallies', () => {
+  const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg}: ${a} vs ${b}`);
+  const check = (profile, res, label) => {
+    const flows = irvFlows(profile, res);
+    assert.equal(flows.length, res.rounds.length - 1, label);
+    flows.forEach((links, k) => {
+      const [a, b] = [res.rounds[k], res.rounds[k + 1]];
+      const out = new Map(), into = new Map();
+      for (const l of links) {
+        out.set(l.from, (out.get(l.from) ?? 0) + l.v);
+        into.set(l.to, (into.get(l.to) ?? 0) + l.v);
+        if (l.from !== EXHAUSTED && !a.eliminated.includes(l.from)) assert.equal(l.to, l.from, `${label}: survivors keep their votes`);
+      }
+      for (const c of a.continuing) near(out.get(c) ?? 0, a.tallies[c], `${label} r${k + 1} out of ${c}`);
+      for (const c of b.continuing) near(into.get(c) ?? 0, b.tallies[c], `${label} r${k + 2} into ${c}`);
+      near(out.get(EXHAUSTED) ?? 0, a.exhausted, `${label} r${k + 1} exhausted out`);
+      near(into.get(EXHAUSTED) ?? 0, b.exhausted, `${label} r${k + 2} exhausted in`);
+    });
+  };
+  for (const e of EXAMPLES) {
+    const p = load(e.abif).profile;
+    check(p, irv(p), e.id);
+    check(p, irv(p, { batch: false }), `${e.id} (one at a time)`);
+  }
+  // A tied tier: B=C ballots give B and C half each; when B goes, only B's half moves (to C).
+  const { profile, idx } = load('=A:[A]\n=B:[B]\n=C:[C]\n4:A\n3:B=C\n2:C>B\n1:B\n');
+  const [links] = irvFlows(profile, irv(profile));
+  const v = (f, t) => links.find((l) => l.from === f && l.to === t)?.v ?? 0;
+  near(v(idx('B'), idx('C')), 1.5, 'B→C');
+  near(v(idx('B'), EXHAUSTED), 1, 'B→exhausted');
+  near(v(idx('C'), idx('C')), 3.5, 'C stays');
 });
 
 // ---------- CSP (Brams & Sanver 2006) ----------

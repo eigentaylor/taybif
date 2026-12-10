@@ -69,7 +69,7 @@ function run() {
     R.ballotsCard(profile),
     R.pairwiseCard(profile, r),
     R.condorcetCard(profile, r),
-    R.irvCard(profile, r),
+    R.irvCard(profile, r, ui),
     R.monotonicityCard(profile, r),
     R.pluralityCard(profile, r),
     R.bordaCard(profile, r),

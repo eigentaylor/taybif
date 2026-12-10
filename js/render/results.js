@@ -2,6 +2,7 @@
 import { h, fmt, pct, pctTag, card, bar, jumpTo, setChildren } from './dom.js';
 import { typeLabel } from '../profile.js';
 import { pollGraph } from './graph.js';
+import { irvSankey } from './sankey.js';
 import { CONDORCET_METHODS } from '../methods/condorcet.js';
 
 const DOC = (anchor, text = 'How this works') => h('a', { class: 'doclink', href: `docs.html#${anchor}`, target: '_blank', rel: 'noopener' }, text, ' ↗');
@@ -306,9 +307,36 @@ function irvToggleTable(profile, asCast, after) {
 // "D, F and G"
 const andList = (items) => items.map((x, k) => [k ? (k === items.length - 1 ? ' and ' : ', ') : '', x]);
 
-export function irvCard(profile, r) {
+// Table | Flow toggle for the IRV card. The choice is kept in ui across re-renders; only a click animates.
+function irvViews(profile, res, ui) {
+  const tableView = h('div', {}, irvTable(profile, res),
+    h('p', { class: 'small muted' }, `Percentages are of all ${fmt(profile.total)} voters, so exhausted ballots stay in the denominator. `,
+      'Bars show each candidate’s share of the votes still in play; the tick marks a majority. +N is what a candidate gained from the previous round’s eliminations.'));
+  if (res.rounds.length < 2) return tableView;
+  const sankey = irvSankey(profile, res);
+  const flowView = h('div', {}, h('div', { class: 'scroll' }, sankey.el),
+    h('p', { class: 'small muted' }, 'Each column is a round; bar and band heights are votes. Faint bands are votes that stay with a candidate; ',
+      'bright bands are an eliminated candidate’s ballots moving to their next choice, or to Exhausted when nothing else is ranked. ',
+      'Hover a bar to trace that candidate through the count.'));
+  const views = { table: { label: 'Table', el: tableView }, flow: { label: 'Flow', el: flowView } };
+  const buttons = {};
+  const show = (key, animate) => {
+    ui.irvView = key;
+    for (const [k, v] of Object.entries(views)) {
+      buttons[k].setAttribute('aria-pressed', String(k === key));
+      v.el.hidden = k !== key;
+    }
+    if (key === 'flow' && animate) sankey.reveal();
+  };
+  for (const [key, v] of Object.entries(views)) {
+    buttons[key] = h('button', { type: 'button', class: 'seg-btn', onclick: () => { if (ui.irvView !== key) show(key, true); } }, v.label);
+  }
+  show(views[ui.irvView] ? ui.irvView : 'table', false);
+  return [h('div', { class: 'seg', role: 'group', 'aria-label': 'How to show the count' }, Object.values(buttons)), tableView, flowView];
+}
+
+export function irvCard(profile, r, ui = {}) {
   const N = names(profile);
-  const T = profile.total;
   const res = r.irv;
   const batches = res.rounds.map((rd, k) => ({ rd, k })).filter(({ rd }) => rd.batch);
   const batchNote = ({ rd, k }) => {
@@ -324,10 +352,8 @@ export function irvCard(profile, r) {
   return card('irv', 'Instant-runoff voting',
     res.batch ? 'The lowest candidate is eliminated each round (several at once when even together they can’t catch up); ballots transfer to their next listed preference.'
       : 'Lowest candidate is eliminated each round; ballots transfer to their next listed preference.',
-    irvTable(profile, res),
+    irvViews(profile, res, ui),
     batches.map(batchNote),
-    h('p', { class: 'small muted' }, `Percentages are of all ${fmt(T)} voters, so exhausted ballots stay in the denominator. `,
-      'Bars show each candidate’s share of the votes still in play; the tick marks a majority. +N is what a candidate gained from the previous round’s eliminations.'),
     res.tieBreakUsed ? h('p', { class: 'note' }, 'An elimination tie occurred; it was broken by earlier-round tallies, then by candidate file order.') : null,
     DOC('irv'));
 }

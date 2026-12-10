@@ -183,6 +183,35 @@ tr:hover .ballot .bt.mv { box-shadow: 0 0 14px rgba(227, 184, 103, 0.75); }
 .seg-btn[aria-pressed="true"] { background: rgba(122, 162, 247, 0.18); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 .seg-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+/* IRV Sankey */
+.sankey-wrap { position: relative; }
+.sankey { display: block; width: 100%; height: auto; margin: 0.25rem 0 0.4rem; overflow: visible; }
+.sankey .sk-head { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
+.sankey .sk-link { transition: opacity 0.2s; cursor: default; stroke: transparent; stroke-width: 3; }
+.sankey .sk-link.stay { opacity: 0.2; }
+.sankey .sk-link.move { opacity: 0.55; }
+.sankey .sk-node { stroke: var(--surface); stroke-width: 1; transition: opacity 0.2s; }
+.sankey .sk-node:focus { outline: none; }
+.sankey .sk-node:focus-visible, .sankey .sk-node.on { stroke: var(--text); stroke-width: 1.5; }
+.sankey.focus .sk-link { opacity: 0.06; }
+.sankey.focus .sk-link.on { opacity: 0.75; }
+.sankey.focus .sk-node:not(.on) { opacity: 0.45; }
+.sankey .sk-label { font-size: 11.5px; font-family: var(--mono); fill: var(--text); pointer-events: none;
+  paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; }
+.sankey .sk-id { font-weight: 600; }
+.sankey .sk-v { fill: var(--muted); font-weight: 400; }
+.sankey .sk-x { fill: var(--loss); }
+.sankey .sk-label.win .sk-id, .sankey .sk-label.win tspan:not(.sk-v) { fill: var(--win); }
+.sankey .sk-label.exh .sk-id { fill: var(--muted); font-weight: 400; }
+.sk-tip { position: absolute; z-index: 5; pointer-events: none; min-width: 9rem; max-width: 18rem; padding: 0.45rem 0.6rem;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; font-size: 0.82rem; line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.sk-tip-h { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.15rem; color: var(--muted); }
+.sk-key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.sk-tip strong { font-variant-numeric: tabular-nums; }
+.sk-elim { color: var(--loss); }
+.sk-win { color: var(--win); }
+
 .matrix { width: auto; }
 .matrix th, .matrix td { text-align: center; min-width: 3.8rem; }
 .matrix td.win { background: var(--win-soft); color: var(--win); }
@@ -295,6 +324,7 @@ details[open] summary { margin-bottom: 0.4rem; }
   .poll-bars .bar-fill, .chip, .pref .pc, .pref .sep, .poll-detail .tbl tr > td { transition: none; }
   .ballot .bt.mv { animation: none; }
   .tbl.irv tbody tr, .tbl.irv td, .tbl.irv td > *, .tbl.irv th, .irvbar > span, .seg-btn { transition: none; }
+  .sankey .sk-link, .sankey .sk-node { transition: none; }
 }
 
 /* ---------- docs page ---------- */
