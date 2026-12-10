@@ -190,6 +190,8 @@ tr:hover .ballot .bt.mv { box-shadow: 0 0 14px rgba(227, 184, 103, 0.75); }
 .sankey .sk-link { transition: opacity 0.2s; cursor: default; stroke: transparent; stroke-width: 3; }
 .sankey .sk-link.stay { opacity: 0.2; }
 .sankey .sk-link.move { opacity: 0.55; }
+.sankey .sk-link.toexh { opacity: 0.3; }
+.sankey .sk-rule { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 4; }
 .sankey .sk-node { stroke: var(--surface); stroke-width: 1; transition: opacity 0.2s; }
 .sankey .sk-node:focus { outline: none; }
 .sankey .sk-node:focus-visible, .sankey .sk-node.on { stroke: var(--text); stroke-width: 1.5; }

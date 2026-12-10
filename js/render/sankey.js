@@ -15,8 +15,8 @@ const SLOTS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23',
 const OTHER = '#7d8596';
 const EXH_COLOR = '#4a5263';
 
-const NODE_W = 14, GAP = 10, HEAD = 26, PAD_L = 2, PAD_R = 124, PLOT_H = 300, TARGET_W = 880;
-const MIN_LABEL = 11; // px: shorter bars get no label (the tooltip carries it)
+const NODE_W = 14, GAP = 10, EXH_GAP = 30, HEAD = 26, PAD_L = 2, PAD_R = 124, PLOT_H = 300, TARGET_W = 880;
+const MIN_LABEL = 16; // px of bar plus the gap below it: a one-line label needs this much (else the tooltip carries it)
 const MORPH_MS = 900;
 let uid = 0;
 
@@ -43,8 +43,13 @@ export function sankeyChart(states) {
 
   const cols = (res) => res.rounds.map((rd) => [...order.filter((c) => rd.continuing.includes(c) && rd.tallies[c] > 1e-9),
     ...(rd.exhausted > 1e-9 ? [EXHAUSTED] : [])]);
-  const maxNodes = Math.max(...states.flatMap((st) => cols(st.res).map((col) => col.length)));
-  const scale = (PLOT_H - (maxNodes - 1) * GAP) / T;
+  // Exhausted ballots get their own lane along the bottom, sized for the most there ever are and set apart from the
+  // candidates by a wider gap and a dashed rule, so a pile of exhausted ballots never reads as another candidate.
+  const maxNodes = Math.max(...states.flatMap((st) => cols(st.res).map((col) => col.filter((c) => c !== EXHAUSTED).length)));
+  const exhMax = Math.max(...states.flatMap((st) => st.res.rounds.map((rd) => rd.exhausted)));
+  const lane = exhMax > 1e-9;
+  const scale = (PLOT_H - (maxNodes - 1) * GAP - (lane ? EXH_GAP : 0)) / (T + exhMax);
+  const laneTop = HEAD + T * scale + (maxNodes - 1) * GAP + EXH_GAP;
   const colW = nCols > 1 ? Math.max(120, Math.min(380, (TARGET_W - PAD_L - NODE_W - PAD_R) / (nCols - 1))) : 0;
   const W = PAD_L + (nCols - 1) * colW + NODE_W + PAD_R;
   const H = HEAD + PLOT_H + 4;
@@ -65,14 +70,17 @@ export function sankeyChart(states) {
   const heads = [...Array(nCols).keys()].map((k) =>
     s('text', { x: x(k) + NODE_W / 2, y: 14, 'text-anchor': k === 0 ? 'start' : 'middle', class: 'sk-head' }, `Round ${k + 1}`));
   svg.append(s('g', { class: 'sk-heads' }, heads));
+  if (lane) {
+    svg.append(s('line', { x1: 0, x2: x(nCols - 1) + NODE_W, y1: laneTop - EXH_GAP / 2, y2: laneTop - EXH_GAP / 2, class: 'sk-rule' }));
+  }
 
   const union = (pick) => [...new Set(layouts.flatMap((L) => [...pick(L).keys()]))];
   // Per element: g[i] is its geometry in state i, or null if absent there.
   const mkBands = (pick, cls) => union(pick).map((key) => {
     const g = layouts.map((L) => pick(L).get(key) ?? null);
     const any = g.find(Boolean);
-    const stay = any.from === any.to;
-    const el = s('path', { fill: cls === 'sk-stripe' ? null : color.get(any.from), class: `${cls} ${stay ? 'stay' : 'move'}` });
+    const kind = any.from === any.to ? 'stay' : any.to === EXHAUSTED ? 'move toexh' : 'move';
+    const el = s('path', { fill: cls === 'sk-stripe' ? null : color.get(any.from), class: `${cls} ${kind}` });
     return { el, g, kind: cls };
   });
   const links = mkBands((L) => L.links, 'sk-link');
@@ -84,7 +92,7 @@ export function sankeyChart(states) {
     const any = g.find(Boolean);
     const el = s('rect', { x: x(any.k), width: NODE_W, fill: color.get(any.c), class: 'sk-node', tabindex: 0 });
     // One label per state (its numbers differ); they travel with the bar and cross-fade.
-    const labels = g.map((n, i) => (n && n.h >= MIN_LABEL ? nodeLabel(n, i) : null));
+    const labels = g.map((n, i) => (n && (n.h + GAP >= MIN_LABEL || n.c === EXHAUSTED) ? nodeLabel(n, i) : null));
     return { el, g, labels, c: any.c, k: any.k };
   });
   svg.append(s('g', { class: 'sk-nodes' }, nodes.map((n) => n.el)),
@@ -272,6 +280,7 @@ export function sankeyChart(states) {
     cols.forEach((col, k) => {
       let y = HEAD;
       for (const c of col) {
+        if (c === EXHAUSTED) y = laneTop;
         const v = c === EXHAUSTED ? res.rounds[k].exhausted : res.rounds[k].tallies[c];
         const hgt = v * scale;
         const elim = c !== EXHAUSTED && res.rounds[k].eliminated.includes(c);
