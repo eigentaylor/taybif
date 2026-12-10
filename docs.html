@@ -142,6 +142,50 @@
       half of them (a majority). <em>+N</em> is what a candidate gained from the ballots of the candidates eliminated in
       the previous round.</p>
 
+    <h3 id="monotonicity">Monotonicity check</h3>
+    <p>IRV is not <em>monotonic</em>: helping a candidate can make them lose, and hurting one can make them win. The
+      monotonicity card looks for three kinds of change in the election you entered:</p>
+    <ul>
+      <li><strong>Raising the winner.</strong> Some voters move the IRV winner higher on their ballots, and the winner then
+        loses. In the Alaska 2022 special election, Peltola won. Had 5,164 voters who ranked only Palin put Peltola first
+        instead, Palin would have been eliminated before Begich, and Begich would have won.</li>
+      <li><strong>Lowering a losing candidate.</strong> Some voters move a losing candidate lower on their ballots (or off
+        them), and that candidate then wins.</li>
+      <li><strong>Moving someone up past a losing candidate.</strong> A looser reading of the previous one. On ballots that
+        rank a losing candidate L, some other candidate jumps from below L to above it, and L then wins. L has been ranked
+        lower, but the jumping candidate also passes anyone in between, so the voter has changed more than L's place. The
+        jumping candidate never gains on the winner: a change that also demotes the winner would just be voting against
+        them. Different ballots may move different candidates. In the Sass example, changing one ballot from
+        <code>G&gt;D&gt;A&gt;B&gt;E</code> to <code>G&gt;D&gt;E&gt;A&gt;B</code> makes B win. The card shows this kind only where it takes
+        fewer voters than lowering the candidate directly.</li>
+    </ul>
+    <p>In the first two, a changed ballot moves only that one candidate and everyone else keeps their order. In all three,
+      the change works by altering who is eliminated when, so that the winner meets a stronger final opponent, or the loser
+      a weaker one.</p>
+    <p>The card lists every case it found, fewest voters first. In each changed ballot the moved candidate glows where it
+      lands and is outlined where it was. In “moved up past” cases the losing candidate being passed is underlined, and a
+      choice bumped off by the rank limit is struck through. Eliminations that happen at a different point than in the
+      actual count are highlighted. The rounds table after the change highlights every tally that differs from the
+      same round as cast.</p>
+    <p><strong>Rank limit.</strong> Many elections cap how many candidates a ballot may rank. If no ballot in the file ranks
+      more than <em>r</em> of the <em>n</em> candidates (<em>r</em> &lt; <em>n</em>), the check treats <em>r</em> as the
+      limit: a changed ballot ranks at most <em>r</em> candidates, and a candidate added to a full ballot bumps its last
+      choice off. A sidebar setting turns this off.</p>
+    <p><strong>How the search works.</strong> Pick a round of the actual count and the candidates still in it. From then on
+      a ballot matters only through how it ranks those candidates. For every such ranking and every allowed way of moving a
+      candidate within it, the tool finds the fewest ballots that flip the result. Along any one elimination path every
+      tally changes linearly with the number of ballots changed, so only the points where an elimination could flip need
+      checking, not every count. When five or fewer candidates remain, it also tries mixes of different rankings. For each
+      way the count could end (an elimination order, then a majority or the final two-way round), a small linear program
+      with branch and bound finds the fewest whole ballots that produce it. Rounds are searched from the end of the count
+      backwards, as far as the work stays quick; the card says how far it went.</p>
+    <p>Every failure shown has been checked by recounting the whole election with the changed ballots. A result must not
+      depend on how a tie is broken: if the recount has an elimination tie, every way of breaking it has to give the same
+      winner. A tie that doesn't matter (say, three candidates tied for last who all go out before anything else is
+      decided) is fine. For the same reason the check is skipped when the actual winner depends on a tie-break. The number of
+      voters is the fewest the search found, not a proven minimum: changes that only matter in earlier rounds are not tried
+      for long counts, and mixes are only tried near the end. “None found” means none within that search.</p>
+
     <!-- ===================================================== -->
     <h2 id="plurality">5. Plurality</h2>
     <p>Only first preferences count. A ballot with several candidates tied for first splits its vote equally among them.

@@ -7,6 +7,8 @@ import { pairwise, condorcetWinner, condorcetLoser, rankedPairs, schulze, minima
 import { analyzeCSP, cspBallot, leaderBallot, pollAssumptionBallot, DEFAULT_SETTINGS } from '../js/approval.js';
 import { pollDynamics, nextPolls, STRATEGIES } from '../js/leader.js';
 import { EXAMPLES } from '../js/examples.js';
+import { irvMonotonicity } from '../js/methods/monotonicity.js';
+import { lpMinimize } from '../js/lp.js';
 
 const ex = (id) => EXAMPLES.find((e) => e.id === id).abif;
 const load = (text) => {
@@ -350,4 +352,119 @@ test('poll dynamics: Condorcet winner leads at a fixed point (Example 5)', () =>
   assert.equal(d.nodes.length, 6);
   assert.ok(d.fixed.some((nd) => nd.L === idx('c')));
   assert.ok(d.attractors.length >= 1);
+});
+
+// ---------- IRV monotonicity ----------
+
+const mono = (id, opts) => {
+  const L = load(ex(id));
+  const m = irvMonotonicity(L.profile, irv(L.profile), opts);
+  const id_ = (i) => L.profile.cands[i].id;
+  const sum = (s) => ({ kind: s.kind, k: s.k, cand: id_(s.cand), movers: s.movers.map(id_), newWinner: id_(s.newWinner) });
+  return { ...L, m, up: m.upward.map(sum), down: m.downward.map(sum) };
+};
+const ballotStr = (profile, tiers) => tiers.map((t) => t.map((i) => profile.cands[i].id).join('=')).join('>');
+
+test('monotonicity: Alaska 2022 special, Palin-only voters raising Peltola elect Begich', () => {
+  const { up, down, m, profile } = mono('ak2022special');
+  assert.deepEqual(up, [{ kind: 'up', k: 5164, cand: 'Peltola', movers: ['Peltola'], newWinner: 'Begich' }]);
+  assert.deepEqual(down, []);
+  assert.deepEqual(m.upward[0].changes.map((c) => [c.count, ballotStr(profile, c.from), ballotStr(profile, c.to)]),
+    [[5164, 'Palin', 'Peltola>Palin']]);
+  assert.ok(m.full);
+  assert.equal(m.limit, null); // every ballot could rank all three
+});
+
+test('monotonicity: Burlington 2009 needs a mix of two ballot groups (741 voters)', () => {
+  const { up, m } = mono('burlington2009');
+  assert.deepEqual(up, [{ kind: 'up', k: 741, cand: 'Kiss', movers: ['Kiss'], newWinner: 'Montroll' }]);
+  assert.equal(m.upward[0].changes.length, 2);
+});
+
+test('monotonicity: Oakland 2022, 38 voters lowering Resnick elect Resnick', () => {
+  const { down } = mono('oakland2022');
+  assert.deepEqual(down.filter((s) => s.kind === 'down'), [{ kind: 'down', k: 38, cand: 'Resnick', movers: ['Resnick'], newWinner: 'Resnick' }]);
+});
+
+test('monotonicity: Sass example, E moved up past B on one ballot elects B (as in the video)', () => {
+  const { down, m, profile } = mono('sass');
+  assert.equal(m.limit, 5);
+  assert.deepEqual(down.find((s) => s.cand === 'B'), { kind: 'pass', k: 1, cand: 'B', movers: ['E'], newWinner: 'B' });
+  const s = m.downward.find((x) => profile.cands[x.cand].id === 'B');
+  assert.deepEqual(s.changes.map((c) => [ballotStr(profile, c.from), ballotStr(profile, c.to)]), [['G>D>A>B>E', 'G>D>E>A>B']]);
+});
+
+test('monotonicity: results that depend on a tie-break are not counted; harmless ties are', () => {
+  // Raising C on one A-first ballot leaves A and E tied at 4; B wins only if A goes first.
+  const { up } = mono('sass');
+  assert.ok(!up.some((s) => s.k === 1));
+  // Two B-first voters raising C leaves D, F and G tied for last with B's 3 votes, so no batch. Every order of
+  // eliminating them still elects E, so it counts (with or without batch elimination).
+  assert.deepEqual(up[0], { kind: 'up', k: 2, cand: 'C', movers: ['C'], newWinner: 'E' });
+  const L = load(ex('sass'));
+  const seq = irvMonotonicity(L.profile, irv(L.profile, { batch: false }));
+  assert.equal(seq.upward[0].k, 2);
+  // When the actual winner depends on a tie-break, the check is skipped.
+  for (const id of ['bs1', 'bs2', 'bs7', 'bs8']) assert.equal(mono(id).m.skipped, 'tiebreak', id);
+});
+
+test('monotonicity: rank limit keeps changed ballots within the longest ballot', () => {
+  const on = mono('sass').m, off = mono('sass', { rankLimit: false }).m;
+  const longest = (m) => Math.max(...[...m.upward, ...m.downward].flatMap((s) => s.changes.map((c) => c.to.length)));
+  assert.equal(longest(on), 5);
+  assert.equal(off.limit, null);
+  assert.equal(longest(off), 6);
+});
+
+test('monotonicity: none in Alaska general; first-round majority short-circuits', () => {
+  assert.deepEqual(mono('ak2022general').up, []);
+  assert.deepEqual(mono('ak2022general').down, []);
+  const { profile } = load('6:A>B\n3:B>C\n2:C>B\n');
+  assert.equal(irvMonotonicity(profile).majority, true);
+});
+
+test('monotonicity: every change moves only one candidate the right way, and the recount agrees', () => {
+  const pos = (tiers) => { const r = new Map(); tiers.forEach((t, i) => t.forEach((x) => r.set(x, i))); return r; };
+  // > 0: c above x (unlisted share the bottom)
+  const rel = (tiers, c, x) => { const r = pos(tiers); return Math.sign((r.get(x) ?? tiers.length) - (r.get(c) ?? tiers.length)); };
+  for (const e of EXAMPLES) {
+    for (const [rankLimit, batch] of [[true, true], [false, true], [true, false]]) {
+      const { profile } = load(e.abif);
+      const base = irv(profile, { batch });
+      const m = irvMonotonicity(profile, base, { rankLimit });
+      for (const s of [...m.upward, ...m.downward]) {
+        for (const ch of s.changes) {
+          const c = ch.mover;
+          const strip = (tiers) => tiers.map((t) => t.filter((x) => x !== c)).filter((t) => t.length);
+          const a = strip(ch.from), b = strip(ch.to);
+          const bumped = m.limit !== null && ch.to.length === m.limit && b.length < a.length;
+          assert.deepEqual(b, bumped ? a.slice(0, b.length) : a, `${e.id}: others keep their order`);
+          assert.ok(m.limit === null || ch.to.length <= m.limit, `${e.id}: rank limit`);
+          if (s.kind !== 'pass') assert.equal(c, s.cand, `${e.id}: ${s.kind} moves the candidate itself`);
+          else {
+            const W = base.winners[0];
+            assert.ok(c !== W && rel(ch.from, c, s.cand) <= 0 && rel(ch.to, c, s.cand) > 0, `${e.id}: passes the target`);
+            assert.ok(rel(ch.to, c, W) <= rel(ch.from, c, W), `${e.id}: never gains on the winner`);
+          }
+          if (bumped) continue; // a bumped last choice changes its place relative to the unlisted
+          for (let x = 0; x < profile.n; x++) {
+            if (x === c) continue;
+            const d = rel(ch.to, c, x) - rel(ch.from, c, x);
+            assert.ok(s.kind === 'down' ? d <= 0 : d >= 0, `${e.id}: ${s.kind} move goes the right way`);
+          }
+        }
+        assert.equal(s.changes.reduce((t, ch) => t + ch.count, 0), s.k, `${e.id}: k matches the changed ballots`);
+        assert.deepEqual(s.after.winners, [s.newWinner]);
+        assert.equal(s.after.batch, batch);
+        assert.ok(s.kind === 'up' ? s.newWinner !== base.winners[0] : s.newWinner === s.cand);
+      }
+    }
+  }
+});
+
+test('lp: two-phase simplex', () => {
+  // min x + y  s.t. x + 2y >= 4, 3x + y >= 6  ->  x = 1.6, y = 1.2
+  const r = lpMinimize([1, 1], [{ a: [1, 2], type: '>=', rhs: 4 }, { a: [3, 1], type: '>=', rhs: 6 }]);
+  assert.ok(Math.abs(r.x[0] - 1.6) < 1e-9 && Math.abs(r.x[1] - 1.2) < 1e-9);
+  assert.equal(lpMinimize([1], [{ a: [1], type: '>=', rhs: 5 }, { a: [1], type: '<=', rhs: 3 }]), null);
 });

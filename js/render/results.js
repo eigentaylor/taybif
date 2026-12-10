@@ -72,7 +72,8 @@ export function summaryCard(profile, r, ui) {
       h('tbody', {},
         winRow(`Condorcet: ${CONDORCET_METHODS[r.settings.condorcet].name}`, 'condorcet', r.cond.winners,
           r.cw !== null ? `${N.id(r.cw)} is the Condorcet winner` : 'no Condorcet winner'),
-        winRow('Instant-runoff (IRV)', 'irv', r.irv.winners, `${r.irv.rounds.length} ${plural(r.irv.rounds.length, 'round')}`),
+        winRow('Instant-runoff (IRV)', 'irv', r.irv.winners, [`${r.irv.rounds.length} ${plural(r.irv.rounds.length, 'round')}`,
+          r.irvMono.upward.length || r.irvMono.downward.length ? [' · ', cardLink('not monotonic here', 'monotonicity')] : '']),
         winRow('Plurality', 'plurality', r.plur.winners),
         winRow('Borda count', 'borda', r.borda.winners),
         winRow('Approval: unique AV outcomes', 'csp', unique, 'winners of their own critical strategy profile', toCsp, true),
@@ -155,15 +156,18 @@ export function condorcetCard(profile, r) {
 
 // ---------- IRV ----------
 const elimIn = (rd, i) => rd.eliminated.includes(i);
+const sameSet = (x, y) => x.length === y.length && x.every((i) => y.includes(i));
 
 // Round-by-round IRV table for an irv() result. Each cell shows the tally, what it gained from the previous
 // round's eliminations, and a bar of its share of the votes still in play (the tick marks a majority).
-function irvTable(profile, res) {
+// compare: another irv() result; cells that differ from its round with the same candidates left are marked.
+function irvTable(profile, res, compare = null) {
   const N = names(profile);
   const T = profile.total;
   const { rounds, winners } = res;
   const out = (i) => { const r = rounds.findIndex((x) => elimIn(x, i)); return r === -1 ? 1e9 : r; };
   const order = [...Array(profile.n).keys()].sort((a, b) => out(b) - out(a) || rounds[0].tallies[b] - rounds[0].tallies[a]);
+  const twin = (rd) => compare?.rounds.find((x) => sameSet(x.continuing, rd.continuing)) ?? null;
   const gain = (k, v) => (k > 0 && v > 1e-9 ? h('span', { class: 'gain', title: 'Gained from the previous round' }, ` +${fmt(v)}`) : null);
   return h('div', { class: 'scroll' },
     h('table', { class: 'tbl irv' },
@@ -175,7 +179,10 @@ function irvTable(profile, res) {
             const elim = elimIn(rd, i);
             const v = rd.tallies[i];
             const active = rd.continuing.reduce((s, c) => s + rd.tallies[c], 0);
-            return h('td', { class: `num irvcell ${elim ? 'elim' : ''}`, title: `${pct(v, active)} of continuing votes` },
+            const tw = twin(rd);
+            const diff = tw && Math.abs(tw.tallies[i] - v) > 1e-9;
+            const title = `${pct(v, active)} of continuing votes${diff ? ` · as cast: ${fmt(tw.tallies[i])}` : ''}`;
+            return h('td', { class: `num irvcell ${elim ? 'elim' : ''} ${diff ? 'diff' : ''}`, title },
               fmt(v), elim ? ' ✕' : '', gain(k, v - (rounds[k - 1]?.tallies[i] ?? v)), pctTag(v, T, true),
               h('div', { class: 'irvbar' }, h('span', { style: `width:${active > 0 ? (100 * v) / active : 0}%` })));
           }))),
@@ -211,6 +218,135 @@ export function irvCard(profile, r) {
       'Bars show each candidate’s share of the votes still in play; the tick marks a majority. +N is what a candidate gained from the previous round’s eliminations.'),
     res.tieBreakUsed ? h('p', { class: 'note' }, 'An elimination tie occurred; it was broken by earlier-round tallies, then by candidate file order.') : null,
     DOC('irv'));
+}
+
+// ---------- IRV monotonicity ----------
+// A changed ballot, before and after, as tokens. The moved candidate glows where it lands (with an arrow) and is
+// outlined where it was; mark (if any) is the losing candidate a "pass" moves past; anything the rank limit
+// bumped off, or the moved candidate if dropped, is struck through at the end.
+function ballotPair(profile, c, s) {
+  const id = (i) => profile.cands[i].id;
+  const inTo = new Set(c.to.flat());
+  const arrow = s.kind === 'down' ? '↓' : '↑';
+  const mark = s.kind === 'pass' ? s.cand : null;
+  const tok = (i, cls, title, ...extra) => h('span', { class: `bt ${cls}`, title }, id(i), ...extra);
+  const draw = (tiers, side) => {
+    const parts = tiers.map((t, k) => [k ? h('span', { class: 'sep' }, '›') : null,
+      t.map((i, j) => [j ? h('span', { class: 'sep' }, '=') : null,
+        i === c.mover
+          ? (side === 'to' ? tok(i, 'mv', 'Moved', h('span', { class: 'arrow' }, arrow)) : tok(i, 'was', 'Moved from here'))
+          : tok(i, i === mark ? 'tgt' : '', i === mark ? `${id(i)} is moved past` : null)])]);
+    if (side === 'to') {
+      const gone = c.from.flat().filter((i) => !inTo.has(i));
+      gone.forEach((i) => parts.push(h('span', { class: 'sep' }, '·'),
+        tok(i, 'bump', i === c.mover ? 'Taken off the ballot' : 'Bumped off: the ballot is full')));
+    }
+    return h('span', { class: 'ballot' }, parts);
+  };
+  return [draw(c.from, 'from'), draw(c.to, 'to')];
+}
+
+// Where each candidate falls in the elimination order: [first, last] position (a batch spans several).
+function elimSpans(res) {
+  const span = new Map();
+  let at = 0;
+  for (const rd of res.rounds) {
+    for (const i of rd.eliminated) span.set(i, [at, at + rd.eliminated.length - 1]);
+    at += rd.eliminated.length;
+  }
+  return span;
+}
+
+// One-line story of a count: elimination order, then how it ended. With `compare`, candidates eliminated at a
+// different point than in that count (or not at all there) are highlighted.
+function irvStory(profile, res, compare = null) {
+  const N = names(profile);
+  const groups = res.rounds.filter((rd) => rd.eliminated.length).map((rd) => rd.eliminated);
+  const mine = elimSpans(res), theirs = compare ? elimSpans(compare) : null;
+  const moved = (i) => {
+    if (!theirs) return false;
+    const a = mine.get(i), b = theirs.get(i);
+    return !b || a[1] < b[0] || b[1] < a[0];
+  };
+  const last = res.rounds[res.rounds.length - 1];
+  const w = res.winners[0];
+  const others = last.continuing.filter((i) => i !== w);
+  const active = last.continuing.reduce((s, i) => s + last.tallies[i], 0);
+  const end = others.length === 1
+    ? [N.chip(w, 'win'), ` beats `, N.chip(others[0]), ` ${fmt(last.tallies[w])} to ${fmt(last.tallies[others[0]])}.`]
+    : [N.chip(w, 'win'), ` wins round ${res.rounds.length} with a majority, ${fmt(last.tallies[w])} of ${fmt(active)} continuing votes.`];
+  const chips = groups.map((g, k) => [k ? ', then ' : '',
+    g.map((i, j) => [j ? ' + ' : '', N.chip(i, moved(i) ? 'chg' : '')])]);
+  return [groups.length ? ['Eliminated ', chips, '. '] : '', end];
+}
+
+const KIND = {
+  up: { tag: 'Winner raised', title: 'Voters rank the winner higher, and the winner loses.' },
+  down: { tag: 'Loser lowered', title: 'Voters rank a losing candidate lower (or drop them), and that candidate wins.' },
+  pass: { tag: 'Moved up past a loser', title: 'Another candidate jumps above a losing candidate on ballots that ranked them, never gaining on the winner, and the losing candidate wins.' },
+};
+const KIND_ORDER = { up: 0, down: 1, pass: 2 };
+
+function monoCase(profile, r, s) {
+  const N = names(profile);
+  const T = profile.total;
+  const MAX_ROWS = 8;
+  const rows = [...s.changes].sort((a, b) => b.count - a.count);
+  const who = ['If ', h('strong', {}, fmt(s.k)), ` ${plural(s.k, 'voter')} had `];
+  const W = r.irvMono.winner;
+  const lead = {
+    up: [...who, 'ranked ', N.chip(s.cand, 'win'), ' higher, ', N.chip(s.newWinner, 'loss'), ' would have won instead.'],
+    down: [...who, 'ranked ', N.chip(s.cand), ' lower, ', N.chip(s.cand, 'loss'), ' would have won instead of ', N.chip(W, 'win'), '.'],
+    pass: [...who, 'moved ', s.movers.map((i, k) => [k ? (k === s.movers.length - 1 ? ' or ' : ', ') : '', N.chip(i)]),
+      ' up past ', N.chip(s.cand), ', ', N.chip(s.cand, 'loss'), ' would have won instead of ', N.chip(W, 'win'), '.'],
+  }[s.kind];
+  return h('div', { class: 'mono-case' },
+    h('div', { class: 'mono-head' },
+      h('span', { class: 'mono-k' }, h('strong', {}, fmt(s.k)), ` ${plural(s.k, 'voter')}`, h('span', { class: 'pct' }, ` ${pct(s.k, T)}`)),
+      h('span', { class: 'badge ok', title: KIND[s.kind].title }, KIND[s.kind].tag)),
+    h('p', {}, lead),
+    h('table', { class: 'tbl compact narrow mono-changes' },
+      h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Voters'), h('th', {}, 'Ballot as cast'), h('th', {}, ''), h('th', {}, 'Changed to'))),
+      h('tbody', {}, rows.slice(0, MAX_ROWS).map((c) => {
+        const [from, to] = ballotPair(profile, c, s);
+        return h('tr', {}, h('td', { class: 'num' }, fmt(c.count)), h('td', {}, from), h('td', { class: 'muted' }, '→'), h('td', {}, to));
+      }))),
+    rows.length > MAX_ROWS ? h('p', { class: 'small muted' }, `…and ${rows.length - MAX_ROWS} more ballot groups.`) : null,
+    h('p', { class: 'small' }, h('span', { class: 'muted' }, 'After the change: '), irvStory(profile, s.after, r.irv)),
+    h('details', {}, h('summary', {}, 'Rounds after the change'), irvTable(profile, s.after, r.irv),
+      h('p', { class: 'small muted' }, 'Highlighted cells differ from the count as cast; hover for the original number.')));
+}
+
+export function monotonicityCard(profile, r) {
+  const N = names(profile);
+  const m = r.irvMono;
+  const sub = 'Could ranking the IRV winner higher make them lose, or ranking a loser lower make them win?';
+  const make = (...body) => card('monotonicity', 'IRV monotonicity', sub, ...body, DOC('monotonicity'));
+  if (m.skipped === 'tie') return make(h('p', { class: 'muted' }, 'IRV ended in a tie, so this check is skipped.'));
+  if (m.skipped === 'tiebreak') return make(h('p', { class: 'muted' }, 'The IRV winner here depends on how an elimination tie is broken, so this check is skipped.'));
+  if (m.majority) return make(h('p', {}, N.chip(m.winner, 'win'), ' has a majority of first preferences, so none of these failures can happen.'));
+  const cases = [...m.upward, ...m.downward].sort((a, b) => a.k - b.k || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  const scope = m.full
+    ? 'Every round was searched.'
+    : `The last ${m.stages.length} ${plural(m.stages.length, 'round')} were searched (from ${Math.max(...m.stages)} candidates left); changes that only matter earlier are not tried.`;
+  const n = profile.n;
+  const limitNote = m.limit !== null
+    ? `Every ballot in this file ranks at most ${m.limit} of the ${n} candidates, so changed ballots do too: a candidate added to a full ballot bumps its last choice off.`
+    : m.longest < n ? `The rank limit is off, so changed ballots may rank more candidates than any ballot in the file (at most ${m.longest}).` : null;
+  return make(
+    cases.length
+      ? [h('p', { class: 'small' }, h('span', { class: 'muted' }, 'As cast: '), irvStory(profile, r.irv)),
+        h('p', { class: 'small muted' }, `${cases.length} ${plural(cases.length, 'way')} found, fewest voters first. `,
+          'Glowing candidates moved; highlighted eliminations happen at a different point than as cast.'),
+        cases.map((s) => monoCase(profile, r, s))]
+      : h('p', { class: 'muted' }, 'None found.'),
+    h('dl', { class: 'mono-kinds small muted' },
+      Object.values(KIND).flatMap((x) => [h('dt', {}, h('span', { class: 'badge ok' }, x.tag)), h('dd', {}, x.title)])),
+    h('p', { class: 'small muted' }, `${scope} Voter counts are the fewest this search found; another mix of ballots could need fewer. `,
+      'Only the highlighted candidate moves on a changed ballot; everyone else keeps their order. ',
+      '“Moved up past a loser” is shown only where it takes fewer voters than lowering that candidate directly. ',
+      'Results that depend on how a tie is broken are not counted.'),
+    limitNote ? h('p', { class: 'small muted' }, limitNote) : null);
 }
 
 // ---------- Plurality & Borda ----------

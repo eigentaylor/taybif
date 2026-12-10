@@ -15,6 +15,7 @@ const controls = {
   sincerity: $('#set-sincerity'),
   leaderTie: $('#set-leadertie'),
   admissible: $('#set-admissible'),
+  rankLimit: $('#set-ranklimit'),
   batchElim: $('#set-batchelim'),
 };
 
@@ -24,6 +25,7 @@ function readSettings() {
     sincerity: controls.sincerity.value,
     leaderTie: controls.leaderTie.value,
     admissible: controls.admissible.checked,
+    rankLimit: controls.rankLimit.checked,
     batchElim: controls.batchElim.checked,
   };
 }
@@ -32,6 +34,7 @@ function writeSettings(s) {
   controls.sincerity.value = s.sincerity;
   controls.leaderTie.value = s.leaderTie;
   controls.admissible.checked = !!s.admissible;
+  controls.rankLimit.checked = !!s.rankLimit;
   controls.batchElim.checked = !!s.batchElim;
 }
 
@@ -67,6 +70,7 @@ function run() {
     R.pairwiseCard(profile, r),
     R.condorcetCard(profile, r),
     R.irvCard(profile, r),
+    R.monotonicityCard(profile, r),
     R.pluralityCard(profile, r),
     R.bordaCard(profile, r),
     R.cspCard(profile, r, ui),
